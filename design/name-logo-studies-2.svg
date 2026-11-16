@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="650" viewBox="0 0 960 650" role="img" aria-labelledby="title desc">
+  <title id="title">Second name and icon study</title>
+  <desc id="desc">Filemeadow, Filehearth, and Filemesa ideas shown on light and dark surfaces at 64, 32, and 16 pixels.</desc>
+  <defs>
+    <symbol id="filemeadow" viewBox="0 0 64 64">
+      <rect x="5" y="5" width="54" height="54" rx="16" fill="#28574F"/>
+      <path d="M17 42h30M22 36V25m10 11V20m10 16V27" fill="none" stroke="#F4F0E7" stroke-width="5" stroke-linecap="round"/>
+      <path d="M17 47h30" stroke="#C8AD79" stroke-width="3" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="filehearth" viewBox="0 0 64 64">
+      <rect x="5" y="5" width="54" height="54" rx="16" fill="#654C45"/>
+      <path d="M17 30l15-11 15 11M21 30v16h22V30" fill="none" stroke="#F5EFE5" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M27 39h10" stroke="#E1B98C" stroke-width="4" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="filemesa" viewBox="0 0 64 64">
+      <rect x="5" y="5" width="54" height="54" rx="16" fill="#345568"/>
+      <path d="M18 23h28l-6 22H24z" fill="#E9F0ED"/>
+      <path d="M25 34h14" stroke="#345568" stroke-width="4" stroke-linecap="round"/>
+      <path d="M20 47h24" stroke="#C4A875" stroke-width="3" stroke-linecap="round"/>
+    </symbol>
+  </defs>
+  <rect width="960" height="650" fill="#ECEBE6"/>
+  <text x="36" y="43" font-family="Arial,sans-serif" font-size="22" font-weight="bold" fill="#223631">Second name + icon exploration</text>
+  <text x="36" y="68" font-family="Arial,sans-serif" font-size="13" fill="#4D615B">Domains screened 31 October 2026 · rendered sizes: 64 / 32 / 16 px</text>
+  <g font-family="Arial,sans-serif">
+    <g transform="translate(28 91)">
+      <rect width="904" height="166" rx="18" fill="#FCFBF7"/>
+      <text x="24" y="39" font-size="28" font-weight="bold" fill="#23463F">Filemeadow</text>
+      <text x="24" y="63" font-size="14" fill="#5C6E68">A level file baseline and three upright markers.</text>
+      <use href="#filemeadow" x="337" y="45" width="64" height="64"/>
+      <use href="#filemeadow" x="420" y="61" width="32" height="32"/>
+      <use href="#filemeadow" x="471" y="69" width="16" height="16"/>
+      <rect x="558" y="15" width="323" height="135" rx="13" fill="#202A29"/>
+      <use href="#filemeadow" x="589" y="48" width="64" height="64"/>
+      <use href="#filemeadow" x="674" y="64" width="32" height="32"/>
+      <use href="#filemeadow" x="727" y="72" width="16" height="16"/>
+    </g>
+    <g transform="translate(28 275)">
+      <rect width="904" height="166" rx="18" fill="#FCFBF7"/>
+      <text x="24" y="39" font-size="28" font-weight="bold" fill="#523E46">Filehearth</text>
+      <text x="24" y="63" font-size="14" fill="#6B5E61">A protected place for everyday files.</text>
+      <use href="#filehearth" x="337" y="45" width="64" height="64"/>
+      <use href="#filehearth" x="420" y="61" width="32" height="32"/>
+      <use href="#filehearth" x="471" y="69" width="16" height="16"/>
+      <rect x="558" y="15" width="323" height="135" rx="13" fill="#202A29"/>
+      <use href="#filehearth" x="589" y="48" width="64" height="64"/>
+      <use href="#filehearth" x="674" y="64" width="32" height="32"/>
+      <use href="#filehearth" x="727" y="72" width="16" height="16"/>
+    </g>
+    <g transform="translate(28 459)">
+      <rect width="904" height="166" rx="18" fill="#FCFBF7"/>
+      <text x="24" y="39" font-size="28" font-weight="bold" fill="#314C5E">Filemesa</text>
+      <text x="24" y="63" font-size="14" fill="#586872">A level surface with one visible layer.</text>
+      <use href="#filemesa" x="337" y="45" width="64" height="64"/>
+      <use href="#filemesa" x="420" y="61" width="32" height="32"/>
+      <use href="#filemesa" x="471" y="69" width="16" height="16"/>
+      <rect x="558" y="15" width="323" height="135" rx="13" fill="#202A29"/>
+      <use href="#filemesa" x="589" y="48" width="64" height="64"/>
+      <use href="#filemesa" x="674" y="64" width="32" height="32"/>
+      <use href="#filemesa" x="727" y="72" width="16" height="16"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="650" viewBox="0 0 960 650" role="img" aria-labelledby="title desc">
+  <title id="title">Exploratory name and icon studies</title>
+  <desc id="desc">Talri, Sorlo, and Sivlo icon ideas shown on light and dark surfaces at 64, 32, and 16 pixels.</desc>
+  <defs>
+    <symbol id="talri" viewBox="0 0 64 64">
+      <rect x="5" y="5" width="54" height="54" rx="16" fill="#235D55"/>
+      <path d="M21 20v20h22M21 20h14" fill="none" stroke="#F5F2EA" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="43" cy="40" r="4" fill="#D7B870"/>
+    </symbol>
+    <symbol id="sorlo" viewBox="0 0 64 64">
+      <rect x="5" y="5" width="54" height="54" rx="16" fill="#604A51"/>
+      <path d="M43 21H22v11h21v11H22" fill="none" stroke="#F6EEE8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="43" cy="21" r="3" fill="#D9AD88"/>
+      <circle cx="22" cy="43" r="3" fill="#D9AD88"/>
+    </symbol>
+    <symbol id="sivlo" viewBox="0 0 64 64">
+      <rect x="5" y="5" width="54" height="54" rx="16" fill="#334F65"/>
+      <rect x="17" y="16" width="23" height="28" rx="4" fill="#C6D7DA"/>
+      <path d="M29 24h18v23H29z" fill="#F4F1E8"/>
+      <path d="M35 31h7" stroke="#334F65" stroke-width="3" stroke-linecap="round"/>
+    </symbol>
+  </defs>
+  <rect width="960" height="650" fill="#ECEBE6"/>
+  <text x="36" y="43" font-family="Arial,sans-serif" font-size="22" font-weight="bold" fill="#223631">Name + icon exploration</text>
+  <text x="36" y="68" font-family="Arial,sans-serif" font-size="13" fill="#4D615B">Provisional concepts · 31 October 2026 · rendered sizes: 64 / 32 / 16 px</text>
+  <g font-family="Arial,sans-serif">
+    <g transform="translate(28 91)">
+      <rect width="904" height="166" rx="18" fill="#FCFBF7"/>
+      <text x="24" y="39" font-size="28" font-weight="bold" fill="#23463F">Talri</text>
+      <text x="24" y="63" font-size="14" fill="#5C6E68">Open path; two turns and a destination.</text>
+      <use href="#talri" x="337" y="45" width="64" height="64"/>
+      <use href="#talri" x="420" y="61" width="32" height="32"/>
+      <use href="#talri" x="471" y="69" width="16" height="16"/>
+      <rect x="558" y="15" width="323" height="135" rx="13" fill="#202A29"/>
+      <use href="#talri" x="589" y="48" width="64" height="64"/>
+      <use href="#talri" x="674" y="64" width="32" height="32"/>
+      <use href="#talri" x="727" y="72" width="16" height="16"/>
+    </g>
+    <g transform="translate(28 275)">
+      <rect width="904" height="166" rx="18" fill="#FCFBF7"/>
+      <text x="24" y="39" font-size="28" font-weight="bold" fill="#523E46">Sorlo</text>
+      <text x="24" y="63" font-size="14" fill="#6B5E61">One continuous route between two points.</text>
+      <use href="#sorlo" x="337" y="45" width="64" height="64"/>
+      <use href="#sorlo" x="420" y="61" width="32" height="32"/>
+      <use href="#sorlo" x="471" y="69" width="16" height="16"/>
+      <rect x="558" y="15" width="323" height="135" rx="13" fill="#202A29"/>
+      <use href="#sorlo" x="589" y="48" width="64" height="64"/>
+      <use href="#sorlo" x="674" y="64" width="32" height="32"/>
+      <use href="#sorlo" x="727" y="72" width="16" height="16"/>
+    </g>
+    <g transform="translate(28 459)">
+      <rect width="904" height="166" rx="18" fill="#FCFBF7"/>
+      <text x="24" y="39" font-size="28" font-weight="bold" fill="#314C5E">Sivlo</text>
+      <text x="24" y="63" font-size="14" fill="#586872">Two organized, overlapping file planes.</text>
+      <use href="#sivlo" x="337" y="45" width="64" height="64"/>
+      <use href="#sivlo" x="420" y="61" width="32" height="32"/>
+      <use href="#sivlo" x="471" y="69" width="16" height="16"/>
+      <rect x="558" y="15" width="323" height="135" rx="13" fill="#202A29"/>
+      <use href="#sivlo" x="589" y="48" width="64" height="64"/>
+      <use href="#sivlo" x="674" y="64" width="32" height="32"/>
+      <use href="#sivlo" x="727" y="72" width="16" height="16"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,1957 @@
+(() => {
+  'use strict';
+
+  const api = window.filemeadow;
+  const $ = (id) => document.getElementById(id);
+  const paneMode = new URLSearchParams(location.search).get('pane') === '1';
+  const paneId = new URLSearchParams(location.search).get('paneId') || 'root';
+  const paneChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('morrow-pane-session') : null;
+  if (paneMode) document.documentElement.dataset.pane = 'true';
+  const ui = {
+    main: document.querySelector('.main'), primaryBrowser: $('primary-browser'), places: $('places'), tabs: $('tabs'), title: $('folder-title'), subtitle: $('folder-subtitle'),
+    path: $('path-input'), pathForm: $('path-form'), pathDisplay: $('path-display'), filter: $('filter-input'), viewport: $('file-viewport'),
+    spacer: $('file-spacer'), rows: $('visible-rows'), empty: $('empty-state'),
+    status: $('status-text'), count: $('item-count'), details: $('details-content'),
+    assistantSelection: $('assistant-selection'), selectionLabel: $('selection-label'),
+    assistantView: $('assistant-view'), assistantFooter: $('assistant-footer'),
+    fileDetailsView: $('file-details-view'), assistantTab: $('assistant-tab'), fileDetailsTab: $('file-details-tab'),
+    back: $('back'), forward: $('forward'), up: $('up'), refresh: $('refresh'),
+    toggleDetails: $('toggle-details'), workspace: document.querySelector('.workspace'),
+    newFolder: $('new-folder'), commandCopy: $('command-copy'), commandPaste: $('command-paste'), commandRename: $('command-rename'), commandSort: $('command-sort'), commandLayout: $('command-layout'), commandRefresh: $('command-refresh'), commandDetails: $('command-details'), sortMenu: $('sort-command-menu'), toggleSplit: $('toggle-split'), secondaryBrowser: $('secondary-browser'), secondaryTabs: $('secondary-tabs'), secondaryNewTab: $('secondary-new-tab'), secondaryTitle: $('secondary-title'), secondarySubtitle: $('secondary-subtitle'), secondaryPath: $('secondary-path'), secondaryFiles: $('secondary-files'), secondaryEmpty: $('secondary-empty'), secondaryStatus: $('secondary-status'), secondaryCount: $('secondary-count'), secondaryClose: $('secondary-close'), dockOverlay: $('pane-dock-overlay'),
+    contextMenu: $('file-context-menu'), contextSearch: $('context-menu-search'), contextEmpty: $('context-menu-empty'), revealLabel: $('reveal-label'), taskPreview: $('task-preview-modal'),
+    taskPreviewContext: $('task-preview-context'), closeTaskPreview: $('close-task-preview'), dismissTaskPreview: $('dismiss-task-preview'),
+    folderMenu: $('folder-context-menu'), layoutMenu: $('layout-context-menu'), zipMenu: $('zip-context-menu'), tabMenu: $('tab-context-menu'), dragDestination: $('drag-destination-tooltip'), paneResizer: $('pane-resizer'), navigationModal: $('navigation-modal'), navigationInput: $('navigation-input'), navigationResults: $('navigation-results'), navigationError: $('navigation-error'), renameModal: $('rename-modal'), renameInput: $('rename-input'), renameError: $('rename-error'), renameConfirm: $('rename-confirm'), renameCancel: $('rename-cancel')
+  };
+  if (paneMode) { ui.workspace.classList.add('details-hidden'); ui.toggleDetails.setAttribute('aria-expanded', 'false'); }
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  const ROW_HEIGHT = 38;
+  function rowHeight() { return state?.layoutDensity === 'compact' ? 30 : ROW_HEIGHT; }
+  const OVERSCAN = 8;
+  const state = {
+    home: '', currentPath: '', separator: '/', entries: [], visible: [],
+    history: [], historyIndex: -1, selectedPath: null, selectedPaths: [], selectionAnchorPath: null, activeIndex: -1,
+    sortKey: 'name', sortDir: 1, loading: false, scanCancel: null,
+    watchCancel: null, generation: 0, renderFrame: 0, sortTimer: 0,
+    watchTimer: 0, total: null, truncated: false, error: '', watchError: '',
+    tabs: [], activeTabId: null, nextTabId: 1, pendingScrollTop: 0, dragEntries: [], draggedPrimary: null, dragGhost: null, dragGhostTimer: null, dragPickupComplete: false, lastDragPoint: null, pointerPoint: null, nativeDragShim: null, tabDropIndex: null,
+    draggedTabId: null, tabDragIndex: null, tabDragDropped: false, tabDragMetrics: [], tabDragLastPoint: null,
+    tabHoverTimer: null, tabHoverId: null,
+    contextEntry: null, contextKeyboard: false, suppressTabClickUntil: 0,
+    pointerCandidate: null, internalDragActive: false, internalDrop: null, dragSourceRow: null, suppressRowClickUntil: 0,
+    lastPointerClickPath: null, lastPointerClickAt: 0, suppressDblClickUntil: 0,
+    closedTabs: [], recentFolders: [], navigationMode: 'folder', navigationChoices: [], navigationIndex: -1, navigationRequest: 0, navigationReturnFocus: null,
+    contextTabId: null, paneResize: null, layoutDensity: 'comfortable', layoutMode: 'comfortable-list', navigationBasePath: '', navigationDisclosure: null, pendingSelectionPath: null, systemIcons: new Map(), imageThumbnails: new Map(), videoThumbnails: new Map(), clipboardEntries: [], renameEntry: null, newFolderPath: null, renameReturnFocus: null, submenuCloseTimer: null, storageExpanded: true,
+    splitOpen: false, secondary: { tabs: [], activeId: null, nextId: 1, entries: [], selectedPaths: [], loading: false, error: '', scanCancel: null }, dockedPanes: [], nextDockPaneId: 1, contextDockTab: null
+  };
+
+  function escapeSafeText(node, value) { node.textContent = value == null ? '' : String(value); }
+  function basename(path) {
+    if (!path) return 'Files';
+    const cleaned = path.replace(/[\\/]+$/, '');
+    const parts = cleaned.split(/[\\/]/);
+    return parts[parts.length - 1] || path;
+  }
+  function parentPath(path) {
+    if (!path) return null;
+    const clean = path.replace(/[\\/]+$/, '');
+    if (/^[A-Za-z]:$/.test(clean)) return null;
+    if (/^\\\\[^\\]+\\[^\\]+$/.test(clean)) return null;
+    const index = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
+    if (index < 0) return null;
+    if (index === 0) return '/';
+    if (/^[A-Za-z]:$/.test(clean.slice(0, index))) return `${clean.slice(0, index)}\\`;
+    const parent = clean.slice(0, index);
+    return parent && parent !== clean ? parent : null;
+  }
+  function formatSize(size) {
+    if (!Number.isFinite(Number(size)) || size == null) return '—';
+    let value = Number(size);
+    if (value < 1024) return `${value} B`;
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    let unit = -1;
+    do { value /= 1024; unit++; } while (value >= 1024 && unit < units.length - 1);
+    return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+  }
+  function formatStorage(size) {
+    if (!Number.isFinite(Number(size)) || size == null) return 'Storage information unavailable';
+    const value = Number(size);
+    const units = ['B', 'GB', 'TB', 'PB'];
+    if (value < 1024 * 1024 * 1024) return `${Math.round(value / (1024 * 1024))} MB`;
+    let unit = 1, amount = value / (1024 * 1024 * 1024);
+    while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit++; }
+    return `${amount < 10 ? amount.toFixed(1) : Math.round(amount)} ${units[unit]}`;
+  }
+  function formatDate(value) {
+    if (value == null) return '—';
+    const date = new Date(value);
+    return Number.isNaN(date.valueOf()) ? '—' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
+  }
+  function secondaryTab() { return state.secondary.tabs.find(tab => tab.id === state.secondary.activeId) || null; }
+  function renderSecondaryTabs() {
+    ui.secondaryTabs.replaceChildren();
+    for (const tab of state.secondary.tabs) {
+      const button = document.createElement('button'); button.type = 'button'; button.className = `secondary-tab${tab.id === state.secondary.activeId ? ' active' : ''}`; button.setAttribute('role', 'tab'); button.setAttribute('aria-selected', String(tab.id === state.secondary.activeId)); button.textContent = basename(tab.path); button.title = tab.path;
+      button.addEventListener('click', () => switchSecondaryTab(tab.id)); ui.secondaryTabs.append(button);
+    }
+  }
+  function renderSecondaryEntries() {
+    const secondary = state.secondary; const tab = secondaryTab();
+    ui.secondaryFiles.replaceChildren();
+    ui.secondaryEmpty.hidden = true;
+    if (!tab || secondary.loading || secondary.error || !secondary.entries.length) {
+      ui.secondaryEmpty.hidden = false; ui.secondaryEmpty.textContent = secondary.error ? `Cannot open this folder: ${secondary.error}` : secondary.loading ? 'Loading files…' : 'This folder is empty.'; ui.secondaryFiles.append(ui.secondaryEmpty);
+    } else {
+      const fragment = document.createDocumentFragment();
+      for (const entry of secondary.entries.slice().sort(compare)) {
+        const row = document.createElement('button'); row.type = 'button'; row.className = 'secondary-row'; row.setAttribute('role', 'option'); row.title = entry.path;
+        const icon = document.createElement('span'); icon.className = `file-icon ${iconOf(entry)}`; icon.setAttribute('aria-hidden', 'true'); icon.append(makeIcon(iconOf(entry)));
+        const name = document.createElement('span'); name.className = 'secondary-row-name'; name.textContent = entry.name;
+        const meta = document.createElement('span'); meta.className = 'secondary-row-meta'; meta.textContent = entry.isDirectory ? 'Folder' : formatSize(entry.size);
+        row.classList.toggle('selected', secondary.selectedPaths.includes(entry.path)); row.append(icon, name, meta); row.addEventListener('click', event => { secondary.selectedPaths = event.ctrlKey || event.metaKey ? (secondary.selectedPaths.includes(entry.path) ? secondary.selectedPaths.filter(item => item !== entry.path) : [...secondary.selectedPaths, entry.path]) : [entry.path]; renderSecondaryEntries(); }); row.addEventListener('dblclick', () => { if (entry.isDirectory && !entry.isSymlink) navigateSecondary(entry.path); }); fragment.append(row);
+      }
+      ui.secondaryFiles.append(fragment);
+    }
+    ui.secondaryTitle.textContent = tab ? basename(tab.path) : 'Folder'; ui.secondarySubtitle.textContent = secondary.loading ? 'Loading…' : `${secondary.entries.length.toLocaleString()} item${secondary.entries.length === 1 ? '' : 's'}`; ui.secondaryPath.textContent = tab?.path || ''; ui.secondaryPath.title = tab?.path || '';
+    ui.secondaryStatus.textContent = secondary.error ? `Error: ${secondary.error}` : secondary.loading ? 'Loading…' : 'Ready'; ui.secondaryCount.textContent = `${secondary.entries.length.toLocaleString()} items`;
+  }
+  function scanSecondary(path) {
+    const secondary = state.secondary; if (typeof secondary.scanCancel === 'function') secondary.scanCancel(); secondary.entries = []; secondary.error = ''; secondary.loading = true; renderSecondaryEntries();
+    secondary.selectedPaths = []; secondary.scanCancel = api.scan(path, event => {
+      if (!state.splitOpen || secondaryTab()?.path !== path) return;
+      if (event.type === 'chunk') { secondary.entries.push(...(event.entries || [])); renderSecondaryEntries(); }
+      else if (event.type === 'end') { secondary.loading = false; renderSecondaryEntries(); }
+      else if (event.type === 'error') { secondary.loading = false; secondary.error = errorText(event.error); renderSecondaryEntries(); }
+    });
+  }
+  function switchSecondaryTab(id) { const tab = state.secondary.tabs.find(item => item.id === id); if (!tab) return; state.secondary.activeId = id; renderSecondaryTabs(); scanSecondary(tab.path); }
+  function createSecondaryTab(path, activate = true) {
+    if (!path) return; const secondary = state.secondary; const tab = { id: `secondary-${secondary.nextId++}`, path }; secondary.tabs.push(tab); if (activate) secondary.activeId = tab.id; renderSecondaryTabs(); if (activate) scanSecondary(path);
+  }
+  function navigateSecondary(path) { const tab = secondaryTab(); if (!tab || !path) return; tab.path = path; renderSecondaryTabs(); scanSecondary(path); }
+  function setSplitOpen(open, createSecondary = true) {
+    const topFrames = [document.querySelector('.tab-bar'), document.querySelector('.toolbar'), document.querySelector('.command-bar')];
+    state.splitOpen = open; ui.secondaryBrowser.hidden = !open; ui.workspace.classList.toggle('split-view', open); ui.toggleSplit.setAttribute('aria-pressed', String(open)); ui.toggleSplit.title = open ? 'Close split view' : 'Open split view';
+    ui.paneResizer.hidden = open && !createSecondary;
+    if (open) { for (const frame of topFrames.reverse()) ui.primaryBrowser.prepend(frame); }
+    else { for (const frame of topFrames) ui.main.insertBefore(frame, ui.workspace); }
+    if (open && !createSecondary) ui.secondaryBrowser.hidden = true;
+    if (open && createSecondary && !ui.secondaryBrowser.querySelector('.pane-frame')) {
+      const frame = document.createElement('iframe'); frame.className = 'pane-frame'; frame.title = 'Folder pane';
+      const url = new URL('index.html', location.href); url.search = new URLSearchParams({ pane: '1', paneId: 'secondary', path: state.currentPath || state.home }).toString(); frame.src = url.href;
+      ui.secondaryBrowser.prepend(frame);
+    }
+    renderTabs();
+  }
+  function showDockZones() { if (state.draggedTabId) ui.dockOverlay.classList.add('visible'); }
+  function hideDockZones() { ui.dockOverlay.classList.remove('visible'); ui.dockOverlay.querySelectorAll('.active').forEach(zone => zone.classList.remove('active')); }
+  function makeLegacyDockedPane(path, position = 'right') {
+    setSplitOpen(true);
+    const id = `dock-${state.nextDockPaneId++}`;
+    const pane = { id, tabs: [{ id: `${id}-tab-1`, path, history: [path], index: 0 }], activeId: `${id}-tab-1`, nextTab: 2, entries: [], selected: [], loading: false, error: '', scanCancel: null, element: null };
+    const divider = document.createElement('div'); divider.className = 'pane-resizer dynamic-pane-resizer'; divider.setAttribute('role', 'separator'); divider.setAttribute('aria-orientation', 'vertical'); divider.setAttribute('aria-label', 'Resize folder panes'); divider.tabIndex = 0;
+    const element = document.createElement('section'); element.className = 'browser docked-browser'; element.setAttribute('aria-label', 'Folder pane');
+    const bar = document.createElement('div'); bar.className = 'docked-bar';
+    const tabs = document.createElement('div'); tabs.className = 'docked-tabs'; tabs.setAttribute('role', 'tablist');
+    const newTab = document.createElement('button'); newTab.type = 'button'; newTab.className = 'docked-new-tab'; newTab.textContent = '+'; newTab.title = 'Open a new tab in this pane';
+    const close = document.createElement('button'); close.type = 'button'; close.className = 'docked-close'; close.textContent = '×'; close.title = 'Close pane'; bar.append(tabs, newTab, close);
+    const nav = document.createElement('div'); nav.className = 'docked-nav'; const back = document.createElement('button'); back.textContent = '‹'; back.title = 'Back'; const up = document.createElement('button'); up.textContent = '↑'; up.title = 'Up one folder'; const pathText = document.createElement('div'); pathText.className = 'docked-path'; nav.append(back, up, pathText);
+    const commands = document.createElement('div'); commands.className = 'docked-command'; const newFolder = document.createElement('button'); newFolder.innerHTML = '＋ <span>New</span>'; newFolder.title = 'New folder'; const copy = document.createElement('button'); copy.innerHTML = '⧉ <span>Copy</span>'; copy.title = 'Copy'; const paste = document.createElement('button'); paste.innerHTML = '↳ <span>Paste</span>'; paste.title = 'Paste'; const rename = document.createElement('button'); rename.innerHTML = '✎ <span>Rename</span>'; rename.title = 'Rename'; const filter = document.createElement('input'); filter.type = 'search'; filter.placeholder = 'Search this folder'; filter.setAttribute('aria-label', 'Search this folder'); const refresh = document.createElement('button'); refresh.textContent = '↻'; refresh.title = 'Refresh'; commands.append(newFolder, copy, paste, rename, filter, refresh);
+    const list = document.createElement('div'); list.className = 'docked-list'; list.setAttribute('role', 'listbox'); list.tabIndex = 0;
+    const status = document.createElement('footer'); status.className = 'status secondary-status'; const statusText = document.createElement('span'); const count = document.createElement('span'); status.append(statusText, count); element.append(bar, nav, commands, list, status); pane.element = element;
+    const active = () => pane.tabs.find(tab => tab.id === pane.activeId);
+    // Use the same validated dialog and backend as the main explorer.
+    commands.addEventListener('click', event => {
+      const action = event.target.closest('button');
+      if (action !== newFolder && action !== rename) return;
+      event.stopImmediatePropagation();
+      const tab = active();
+      const entry = pane.entries.find(item => pane.selected.includes(item.path));
+      if (!tab || (action === rename && (!entry || pane.selected.length !== 1))) return;
+      state.paneDialog = { pane, path: tab.path };
+      if (action === newFolder) {
+        state.newFolderPath = tab.path; state.renameEntry = null;
+        $('rename-title').textContent = 'New folder'; document.querySelector('label[for="rename-input"]').textContent = 'Folder name'; ui.renameInput.value = 'New folder';
+      } else {
+        state.newFolderPath = null; state.renameEntry = entry;
+        $('rename-title').textContent = 'Rename'; document.querySelector('label[for="rename-input"]').textContent = 'New name'; ui.renameInput.value = entry.name;
+      }
+      state.renameReturnFocus = action; ui.renameError.hidden = true; ui.renameModal.hidden = false; ui.renameInput.focus(); ui.renameInput.select();
+    }, true);
+    const render = () => {
+      const tab = active(); tabs.replaceChildren();
+      for (const item of pane.tabs) { const button = document.createElement('button'); button.type = 'button'; button.draggable = true; button.className = `docked-tab${item.id === pane.activeId ? ' active' : ''}`; button.textContent = basename(item.path); button.title = item.path; button.addEventListener('click', () => { pane.activeId = item.id; load(item.path); }); button.addEventListener('contextmenu', event => { event.preventDefault(); openDockTabMenu(pane, item, event.clientX, event.clientY); }); button.addEventListener('dragstart', event => { event.dataTransfer.setData('application/x-morrow-dock-tab', JSON.stringify({ paneId: pane.id, tabId: item.id })); event.dataTransfer.effectAllowed = 'move'; }); tabs.append(button); }
+      pathText.textContent = tab?.path || ''; pathText.title = tab?.path || ''; back.disabled = !tab || tab.index <= 0; up.disabled = !parentPath(tab?.path);
+      list.replaceChildren(); const shown = pane.entries.filter(entry => entry.name.toLocaleLowerCase().includes(filter.value.trim().toLocaleLowerCase())).sort(compare);
+      if (!shown.length) { const empty = document.createElement('div'); empty.className = 'empty-state'; empty.textContent = pane.error ? `Cannot open this folder: ${pane.error}` : pane.loading ? 'Loading files…' : 'This folder is empty.'; list.append(empty); }
+      else for (const entry of shown) { const row = document.createElement('button'); row.type = 'button'; row.className = `docked-row${pane.selected.includes(entry.path) ? ' selected' : ''}`; const icon = document.createElement('span'); icon.className = `file-icon ${iconOf(entry)}`; icon.append(makeIcon(iconOf(entry))); const name = document.createElement('span'); name.className = 'secondary-row-name'; name.textContent = entry.name; const meta = document.createElement('span'); meta.className = 'secondary-row-meta'; meta.textContent = entry.isDirectory ? 'Folder' : formatSize(entry.size); row.append(icon, name, meta); row.addEventListener('click', event => { pane.selected = event.ctrlKey || event.metaKey ? (pane.selected.includes(entry.path) ? pane.selected.filter(value => value !== entry.path) : [...pane.selected, entry.path]) : [entry.path]; render(); }); row.addEventListener('dblclick', () => { if (entry.isDirectory && !entry.isSymlink) navigate(entry.path); }); list.append(row); }
+      statusText.textContent = pane.error ? `Error: ${pane.error}` : pane.loading ? 'Loading…' : 'Ready'; count.textContent = `${shown.length.toLocaleString()} items`;
+    };
+    const load = (location) => { const tab = active(); if (!tab) return; if (typeof pane.scanCancel === 'function') pane.scanCancel(); pane.entries = []; pane.error = ''; pane.loading = true; render(); pane.scanCancel = api.scan(location, event => { if (active()?.path !== location) return; if (event.type === 'chunk') { pane.entries.push(...(event.entries || [])); render(); } else if (event.type === 'end') { pane.loading = false; render(); } else if (event.type === 'error') { pane.loading = false; pane.error = errorText(event.error); render(); } }); };
+    const navigate = (location) => { const tab = active(); if (!tab) return; tab.history = tab.history.slice(0, tab.index + 1); tab.history.push(location); tab.index++; tab.path = location; pane.selected = []; load(location); };
+    pane.render = render; pane.load = load; pane.destroy = () => { if (typeof pane.scanCancel === 'function') pane.scanCancel(); divider.remove(); element.remove(); state.dockedPanes = state.dockedPanes.filter(item => item !== pane); };
+    tabs.addEventListener('dragover', event => { if (state.draggedTabId || event.dataTransfer.types.includes('application/x-morrow-dock-tab')) event.preventDefault(); }); tabs.addEventListener('drop', event => { const dock = event.dataTransfer.getData('application/x-morrow-dock-tab'); if (dock) { try { const source = JSON.parse(dock); const from = state.dockedPanes.find(item => item.id === source.paneId); const tab = from?.tabs.find(item => item.id === source.tabId); if (from && tab && from !== pane) { from.tabs = from.tabs.filter(item => item !== tab); if (from.tabs.length) { from.activeId = from.tabs[0].id; from.load(from.tabs[0].path); from.render(); } else from.destroy(); pane.tabs.push(tab); pane.activeId = tab.id; load(tab.path); } } catch { /* Ignore malformed drag data. */ } return; } const source = state.tabs.find(item => item.id === state.draggedTabId); if (source) { event.preventDefault(); pane.tabs.push({ id: `${id}-tab-${pane.nextTab++}`, path: source.path, history: source.history.slice(), index: source.historyIndex ?? 0 }); pane.activeId = pane.tabs.at(-1).id; if (state.tabs.length > 1) closeTab(source.id); load(source.path); } });
+    back.addEventListener('click', () => { const tab = active(); if (!tab || tab.index <= 0) return; tab.index--; tab.path = tab.history[tab.index]; load(tab.path); }); up.addEventListener('click', () => { const parent = parentPath(active()?.path); if (parent) navigate(parent); }); refresh.addEventListener('click', () => load(active()?.path)); filter.addEventListener('input', render); newFolder.addEventListener('click', async () => { const name = window.prompt('New folder name', 'New folder'); if (!name) return; try { await api.createFolder(active()?.path, name); load(active()?.path); } catch (error) { pane.error = errorText(error); render(); } }); copy.addEventListener('click', () => { const selected = pane.entries.filter(entry => pane.selected.includes(entry.path)); if (selected.length) state.clipboardEntries = selected.map(entry => ({ path: entry.path, name: entry.name, isDirectory: entry.isDirectory, isSymlink: entry.isSymlink })); }); paste.addEventListener('click', async () => { if (!state.clipboardEntries.length) return; try { await api.copyItems(state.clipboardEntries.map(entry => entry.path), active()?.path); load(active()?.path); } catch (error) { pane.error = errorText(error); render(); } }); rename.addEventListener('click', async () => { const entry = pane.entries.find(item => pane.selected.includes(item.path)); if (!entry || pane.selected.length !== 1) return; const name = window.prompt('Rename item', entry.name); if (!name) return; try { await api.renameItem(entry.path, name); load(active()?.path); } catch (error) { pane.error = errorText(error); render(); } }); newTab.addEventListener('click', () => { const current = active()?.path; if (!current) return; const tab = { id: `${id}-tab-${pane.nextTab++}`, path: current, history: [current], index: 0 }; pane.tabs.push(tab); pane.activeId = tab.id; load(current); }); close.addEventListener('click', pane.destroy);
+    const anchor = position === 'left' ? ui.primaryBrowser : ui.details; ui.workspace.insertBefore(divider, anchor); ui.workspace.insertBefore(element, anchor); state.dockedPanes.push(pane); load(path); installDynamicResize(divider, element); return pane;
+  }
+  function makeDockedPane(path, position = 'right', transferredTab = null) {
+    if (!state.splitOpen) setSplitOpen(true, false);
+    const divider = document.createElement('div'); divider.className = 'pane-resizer dynamic-pane-resizer'; divider.setAttribute('role', 'separator'); divider.setAttribute('aria-orientation', 'vertical'); divider.setAttribute('aria-label', 'Resize folder panes'); divider.tabIndex = 0;
+    const element = document.createElement('section'); element.className = 'browser docked-browser'; element.setAttribute('aria-label', 'Folder pane');
+    const id = `dock-${state.nextDockPaneId++}`;
+    const frame = document.createElement('iframe'); frame.className = 'pane-frame'; frame.title = 'Folder pane'; const url = new URL('index.html', location.href); url.search = new URLSearchParams({ pane: '1', paneId: id, path }).toString(); frame.src = url.href; element.append(frame);
+    let stack = null; let original = null;
+    const pane = { id, element, frame, destroy() { frame.src = 'about:blank'; divider.remove(); element.remove(); if (stack && original && stack.isConnected) { stack.parentNode.insertBefore(original, stack); stack.remove(); } state.dockedPanes = state.dockedPanes.filter(item => item !== pane); } };
+    if (transferredTab) frame.addEventListener('load', () => frame.contentWindow.postMessage({ type: 'morrow-import-tab', tab: transferredTab }, '*'), { once: true });
+    if (position === 'bottom') {
+      original = ui.primaryBrowser.parentElement?.classList.contains('dock-stack') ? ui.primaryBrowser.parentElement : ui.primaryBrowser;
+      stack = document.createElement('div'); stack.className = 'dock-stack'; original.parentNode.insertBefore(stack, original); stack.append(original, divider, element);
+      divider.classList.add('horizontal-pane-resizer'); divider.setAttribute('aria-orientation', 'horizontal');
+      let resizing = false; divider.addEventListener('pointerdown', event => { event.preventDefault(); resizing = true; divider.setPointerCapture(event.pointerId); }); divider.addEventListener('pointermove', event => { if (resizing) original.style.flex = `0 0 ${Math.max(160, Math.min(stack.clientHeight - 167, event.clientY - stack.getBoundingClientRect().top))}px`; }); divider.addEventListener('pointerup', () => { resizing = false; }); divider.addEventListener('pointercancel', () => { resizing = false; });
+    } else {
+      const anchor = position === 'left' ? ui.primaryBrowser : ui.dockOverlay; const target = anchor.parentElement === ui.workspace ? anchor : anchor.closest('.dock-stack');
+      if (position === 'left') { ui.workspace.insertBefore(element, target); ui.workspace.insertBefore(divider, target); installDynamicResize(divider, target); }
+      else { ui.workspace.insertBefore(divider, target); ui.workspace.insertBefore(element, target); installDynamicResize(divider, element); }
+    }
+    state.dockedPanes.push(pane); renderTabs(); return pane;
+  }
+  function installDynamicResize(divider, rightPane) {
+    let resizing = null;
+    const leftPane = () => { let node = divider.previousElementSibling; while (node && (node.hidden || (!node.classList.contains('browser') && !node.classList.contains('dock-stack')))) node = node.previousElementSibling; return node; };
+    const resize = delta => {
+      const left = leftPane(); if (!left || !resizing) return;
+      const leftWidth = Math.max(240, Math.min(resizing.total - 240, resizing.left + delta));
+      left.style.flex = `0 0 ${leftWidth}px`; rightPane.style.flex = `0 0 ${resizing.total - leftWidth}px`;
+      divider.setAttribute('aria-valuenow', String(Math.round(leftWidth)));
+      scheduleRender();
+    };
+    divider.addEventListener('pointerdown', event => { const left = leftPane(); if (event.button !== 0 || !left) return; event.preventDefault(); const leftWidth = left.getBoundingClientRect().width; resizing = { pointerId: event.pointerId, start: event.clientX, left: leftWidth, total: leftWidth + rightPane.getBoundingClientRect().width }; divider.setPointerCapture(event.pointerId); document.body.classList.add('resizing-pane'); });
+    divider.addEventListener('pointermove', event => { if (resizing?.pointerId === event.pointerId) resize(event.clientX - resizing.start); });
+    const finish = () => { resizing = null; document.body.classList.remove('resizing-pane'); };
+    divider.addEventListener('pointerup', finish); divider.addEventListener('pointercancel', finish); divider.addEventListener('lostpointercapture', finish);
+    divider.addEventListener('keydown', event => { if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return; const left = leftPane(); if (!left) return; event.preventDefault(); const width = left.getBoundingClientRect().width; resizing = { left: width, total: width + rightPane.getBoundingClientRect().width }; resize(event.key === 'ArrowLeft' ? -16 : 16); resizing = null; });
+  }
+  function kindOf(entry) { return entry.kind || (entry.isDirectory ? 'Folder' : entry.isSymlink ? 'Link' : 'File'); }
+  function iconOf(entry) {
+    if (entry.isSymlink) return 'link';
+    if (entry.isDirectory) return 'folder';
+    const ext = entry.name.split('.').pop()?.toLowerCase();
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'heic'].includes(ext)) return 'image';
+    if (['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'wmv'].includes(ext)) return 'video';
+    if (['csv', 'tsv', 'xls', 'xlsx', 'ods'].includes(ext)) return 'table';
+    if (['zip', '7z', 'rar', 'tar', 'gz'].includes(ext)) return 'archive';
+    return 'file';
+  }
+  function systemIconKey(entry) { return entry.name.includes('.') ? entry.name.split('.').pop().toLocaleLowerCase() : ''; }
+  function applySystemIcon(entry, icon) {
+    if (entry.isDirectory || entry.isSymlink || entry.error || !api?.systemIcon) return;
+    const extension = systemIconKey(entry);
+    if (!extension) return;
+    const size = state.layoutMode === 'large-icons' ? 'large' : state.layoutMode === 'medium-icons' ? 'normal' : 'small';
+    const key = `${extension}:${size}`;
+    let request = state.systemIcons.get(key);
+    if (!request) { request = api.systemIcon(entry.path, size).catch(() => null); state.systemIcons.set(key, request); }
+    Promise.resolve(request).then(url => {
+      if (!url || icon.dataset.path !== entry.path || !icon.isConnected) return;
+      icon.replaceChildren();
+      const image = document.createElement('img'); image.src = url; image.alt = ''; image.decoding = 'async'; icon.append(image);
+      icon.classList.add('system-icon');
+    });
+  }
+  function applyImageThumbnail(entry, icon) {
+    if (iconOf(entry) !== 'image' || !api?.imageThumbnail) return false;
+    const size = state.layoutMode === 'large-icons' ? 128 : state.layoutMode === 'medium-icons' ? 72 : 32;
+    const key = `${entry.path}:${size}`;
+    let request = state.imageThumbnails.get(key);
+    if (!request) { request = api.imageThumbnail(entry.path, size).catch(() => null); state.imageThumbnails.set(key, request); }
+    Promise.resolve(request).then(url => {
+      if (!url) { applySystemIcon(entry, icon); return; }
+      if (icon.dataset.path !== entry.path || !icon.isConnected) return;
+      icon.replaceChildren();
+      const image = document.createElement('img'); image.src = url; image.alt = ''; image.decoding = 'async'; icon.append(image);
+      icon.classList.add('image-thumbnail');
+    });
+    return true;
+  }
+  function applyVideoThumbnail(entry, icon) {
+    if (iconOf(entry) !== 'video' || !api?.videoThumbnail) return false;
+    icon.classList.add('video-file');
+    const size = state.layoutMode === 'large-icons' ? 160 : state.layoutMode === 'medium-icons' ? 96 : 40;
+    const key = `${entry.path}:${size}`;
+    let request = state.videoThumbnails.get(key);
+    if (!request) { request = api.videoThumbnail(entry.path, size).catch(() => null); state.videoThumbnails.set(key, request); }
+    Promise.resolve(request).then(url => {
+      if (!url) { applySystemIcon(entry, icon); return; }
+      if (icon.dataset.path !== entry.path || !icon.isConnected) return;
+      icon.replaceChildren();
+      const image = document.createElement('img'); image.src = url; image.alt = ''; image.decoding = 'async'; icon.append(image);
+      icon.classList.add('video-thumbnail');
+    });
+    return true;
+  }
+  function makeIcon(name, className = '') {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    if (className) svg.setAttribute('class', className);
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', `#i-${name}`);
+    svg.append(use);
+    return svg;
+  }
+  function errorText(error, fallback = 'Unknown error') { return typeof error === 'string' ? error : error?.message || fallback; }
+
+  function setLayoutDensity(density) {
+    state.layoutDensity = density === 'compact' ? 'compact' : 'comfortable';
+    document.documentElement.dataset.density = state.layoutDensity;
+    try { localStorage.setItem('morrow.layoutDensity', state.layoutDensity); } catch { /* This preference is optional. */ }
+    scheduleRender();
+  }
+  function setLayoutMode(mode) {
+    const allowed = ['large-icons', 'medium-icons', 'comfortable-list', 'compact-list'];
+    state.layoutMode = allowed.includes(mode) ? mode : 'comfortable-list';
+    setLayoutDensity(state.layoutMode === 'compact-list' ? 'compact' : 'comfortable');
+    document.documentElement.dataset.layout = state.layoutMode.includes('icons') ? 'icons' : 'list';
+    document.documentElement.dataset.iconSize = state.layoutMode.replace('-icons', '');
+    try { localStorage.setItem('morrow.layoutMode', state.layoutMode); } catch { /* This preference is optional. */ }
+    rebuildVisible();
+  }
+  function layoutMetrics() {
+    if (!state.layoutMode.includes('icons')) return { rowHeight: rowHeight(), columns: 1, itemWidth: 0 };
+    const itemWidth = state.layoutMode === 'large-icons' ? 172 : 136;
+    return { rowHeight: state.layoutMode === 'large-icons' ? 148 : 122, columns: Math.max(1, Math.floor(ui.viewport.clientWidth / itemWidth)), itemWidth };
+  }
+  function setDetailsWidth(width) {
+    const maximum = Math.max(240, Math.floor(window.innerWidth * 0.55));
+    const next = Math.max(240, Math.min(maximum, Math.round(width)));
+    ui.workspace.style.setProperty('--details-width', `${next}px`);
+    document.querySelector('.app-shell').style.setProperty('--details-width', `${next}px`);
+    ui.paneResizer.setAttribute('aria-valuenow', String(next));
+    ui.paneResizer.setAttribute('aria-valuemin', '240');
+    ui.paneResizer.setAttribute('aria-valuemax', String(maximum));
+    try { localStorage.setItem('morrow.detailsWidth', String(next)); } catch { /* This preference is optional. */ }
+  }
+  function setPrimaryPaneWidth(width) {
+    const bounds = ui.workspace.getBoundingClientRect();
+    const detailsWidth = Number.parseInt(getComputedStyle(ui.workspace).getPropertyValue('--details-width'), 10) || 336;
+    const maximum = Math.max(240, Math.floor(bounds.width - detailsWidth - 247));
+    const next = Math.max(240, Math.min(maximum, Math.round(width)));
+    ui.primaryBrowser.style.flex = `0 0 ${next}px`;
+    ui.paneResizer.setAttribute('aria-valuenow', String(next)); ui.paneResizer.setAttribute('aria-valuemin', '240'); ui.paneResizer.setAttribute('aria-valuemax', String(maximum));
+  }
+
+  try {
+    const stored = JSON.parse(localStorage.getItem('morrow.recentFolders') || '[]');
+    if (Array.isArray(stored)) state.recentFolders = stored.filter(value => typeof value === 'string' && value.length < 32768).slice(0, 20);
+  } catch { /* Corrupt local history should not block browsing. */ }
+  try { setLayoutDensity(localStorage.getItem('morrow.layoutDensity')); } catch { setLayoutDensity('comfortable'); }
+  try { setLayoutMode(localStorage.getItem('morrow.layoutMode') || 'comfortable-list'); } catch { setLayoutMode('comfortable-list'); }
+  try { setDetailsWidth(Number(localStorage.getItem('morrow.detailsWidth')) || 336); } catch { setDetailsWidth(336); }
+  function rememberFolder(path) {
+    state.recentFolders = [path, ...state.recentFolders.filter(value => value !== path)].slice(0, 20);
+    try { localStorage.setItem('morrow.recentFolders', JSON.stringify(state.recentFolders)); } catch { /* History is optional. */ }
+  }
+  function openNavigation(mode = 'folder', basePath = '', disclosure = null) {
+    closeContextMenu();
+    state.navigationMode = mode;
+    state.navigationBasePath = basePath;
+    state.navigationDisclosure = disclosure;
+    if (disclosure) { disclosure.textContent = '⌄'; disclosure.setAttribute('aria-expanded', 'true'); }
+    state.navigationReturnFocus = document.activeElement;
+    state.navigationIndex = -1;
+    $('navigation-title').textContent = mode === 'tabs' ? 'Search tabs' : mode === 'children' ? `Contents of ${basename(basePath)}` : 'Go to folder';
+    $('navigation-label').textContent = mode === 'tabs' ? 'Tab name or path' : mode === 'children' ? 'Filter items' : 'Folder path';
+    ui.navigationInput.value = '';
+    ui.navigationError.hidden = true;
+    ui.navigationModal.hidden = false;
+    ui.navigationInput.focus();
+    void updateNavigationChoices();
+  }
+  function closeNavigation() {
+    state.navigationRequest++;
+    ui.navigationModal.hidden = true;
+    if (state.navigationDisclosure?.isConnected) { state.navigationDisclosure.textContent = '›'; state.navigationDisclosure.setAttribute('aria-expanded', 'false'); }
+    state.navigationDisclosure = null;
+    if (state.navigationReturnFocus?.isConnected) state.navigationReturnFocus.focus();
+    else ui.viewport.focus();
+  }
+  function renderNavigationChoices(paths) {
+    state.navigationChoices = paths.slice(0, 12);
+    state.navigationIndex = -1;
+    ui.navigationResults.replaceChildren();
+    for (let index = 0; index < state.navigationChoices.length; index++) {
+      const choice = state.navigationChoices[index];
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'navigation-choice';
+      button.id = `navigation-choice-${index}`; button.setAttribute('role', 'option'); button.setAttribute('aria-selected', 'false');
+      if (choice.icon) { const icon = document.createElement('span'); icon.className = `navigation-choice-icon ${choice.icon}`; icon.append(makeIcon(choice.icon)); button.append(icon); }
+      const label = document.createElement('span'); label.className = 'navigation-choice-label'; label.textContent = choice.label; button.append(label); button.title = choice.path;
+      button.addEventListener('click', () => { void chooseNavigation(choice); });
+      ui.navigationResults.append(button);
+    }
+    ui.navigationInput.setAttribute('aria-expanded', String(paths.length > 0));
+    ui.navigationInput.removeAttribute('aria-activedescendant');
+  }
+  async function updateNavigationChoices() {
+    const request = ++state.navigationRequest;
+    const query = ui.navigationInput.value.trim();
+    if (state.navigationMode === 'tabs') {
+      renderNavigationChoices(state.tabs.filter(tab => !query || `${basename(tab.path)} ${tab.path}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(tab => ({ label: `${basename(tab.path)} — ${tab.path}`, path: tab.path, tabId: tab.id })));
+      return;
+    }
+    if (state.navigationMode === 'children') {
+      try {
+        const entries = await api.listChildren(state.navigationBasePath, query);
+        if (request !== state.navigationRequest || ui.navigationModal.hidden) return;
+        renderNavigationChoices(entries.map(entry => ({ label: entry.name, path: entry.path, directory: entry.isDirectory, icon: iconOf(entry) })));
+      } catch (error) {
+        if (request === state.navigationRequest) { ui.navigationError.textContent = errorText(error); ui.navigationError.hidden = false; }
+      }
+      return;
+    }
+    const known = [...state.recentFolders, ...basePlaces.map(place => place.path), ...state.tabs.map(tab => tab.path)];
+    const local = [...new Set(known)].filter(path => !query || path.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+    let completed = [];
+    if (query) {
+      try { completed = await api.completeDirectories(query); }
+      catch (error) { if (request === state.navigationRequest) { ui.navigationError.textContent = errorText(error); ui.navigationError.hidden = false; } }
+    }
+    if (request !== state.navigationRequest || ui.navigationModal.hidden) return;
+    renderNavigationChoices([...new Set([...completed, ...local])].slice(0, 12).map(path => ({ label: path, path })));
+  }
+  async function chooseNavigation(choice) {
+    if (state.navigationMode === 'tabs') { if (choice?.tabId) switchTab(choice.tabId); closeNavigation(); return; }
+    const path = choice?.path || ui.navigationInput.value.trim();
+    if (!path) return;
+    try {
+      if (state.navigationMode === 'children' && choice && !choice.directory) {
+        state.pendingSelectionPath = choice.path;
+        navigate(state.navigationBasePath); closeNavigation(); return;
+      }
+      const result = await api.openPath(path);
+      if (!result?.directory) throw new Error('This path is not a folder.');
+      navigate(result.path || path); closeNavigation();
+    } catch (error) { ui.navigationError.textContent = errorText(error); ui.navigationError.hidden = false; ui.navigationInput.focus(); }
+  }
+
+  function activeTab() { return state.tabs.find(tab => tab.id === state.activeTabId) || null; }
+  function saveActiveTab() {
+    const tab = activeTab();
+    if (!tab) return;
+    tab.path = state.currentPath;
+    tab.history = state.history.slice();
+    tab.historyIndex = state.historyIndex;
+    tab.selectedPath = state.selectedPath;
+    tab.selectedPaths = state.selectedPaths.slice();
+    tab.selectionAnchorPath = state.selectionAnchorPath;
+    tab.scrollTop = ui.viewport.scrollTop;
+  }
+  function renderTabs() {
+    const hint = $('tab-drop-hint');
+    const fragment = document.createDocumentFragment();
+    for (const tab of state.tabs) {
+      const shell = document.createElement('div'); shell.className = `tab${tab.id === state.activeTabId ? ' active' : ''}`; shell.dataset.tabId = tab.id; shell.draggable = true;
+      const main = document.createElement('button'); main.type = 'button'; main.className = 'tab-main'; main.draggable = true; main.setAttribute('role', 'tab'); main.setAttribute('aria-selected', String(tab.id === state.activeTabId)); main.title = tab.path;
+      main.append(makeIcon('folder', 'tab-icon'));
+      const label = document.createElement('span'); label.className = 'tab-label'; label.textContent = basename(tab.path); main.append(label);
+      main.addEventListener('click', () => { if (!state.draggedTabId && Date.now() >= state.suppressTabClickUntil) switchTab(tab.id); });
+      main.addEventListener('auxclick', event => { if (event.button === 1) { event.preventDefault(); closeTab(tab.id); } });
+      main.addEventListener('contextmenu', event => { event.preventDefault(); openTabMenu(tab.id, event.clientX, event.clientY); });
+      main.addEventListener('keydown', (event) => {
+        if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+          event.preventDefault(); const rect = main.getBoundingClientRect(); openTabMenu(tab.id, rect.left + 20, rect.bottom, true); return;
+        }
+        if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || !['PageUp', 'PageDown'].includes(event.key)) return;
+        event.preventDefault(); moveTab(tab.id, event.key === 'PageUp' ? -1 : 1);
+      });
+      const close = document.createElement('button'); close.type = 'button'; close.className = 'tab-close'; close.textContent = '×'; close.title = `Close ${basename(tab.path)}`; close.setAttribute('aria-label', close.title); close.disabled = state.tabs.length === 1 && !paneMode && !ui.workspace.querySelector('.pane-frame'); close.addEventListener('click', () => closeTab(tab.id));
+      shell.append(main, close); fragment.append(shell);
+    }
+    ui.tabs.replaceChildren(fragment, hint);
+  }
+  function createTab(path, activate = true, insertIndex = state.tabs.length, force = false) {
+    const existing = !force && state.tabs.find(tab => tab.path === path);
+    if (existing) { if (activate) switchTab(existing.id); return existing; }
+    const tab = { id: `tab-${state.nextTabId++}`, path, history: [path], historyIndex: 0, selectedPath: null, selectedPaths: [], selectionAnchorPath: null, scrollTop: 0 };
+    state.tabs.splice(Math.max(0, Math.min(insertIndex, state.tabs.length)), 0, tab); renderTabs();
+    if (activate) switchTab(tab.id);
+    return tab;
+  }
+  function moveTab(id, delta) {
+    const from = state.tabs.findIndex(tab => tab.id === id);
+    const to = Math.max(0, Math.min(state.tabs.length - 1, from + delta));
+    if (from < 0 || from === to) return;
+    const [tab] = state.tabs.splice(from, 1); state.tabs.splice(to, 0, tab); renderTabs();
+    requestAnimationFrame(() => ui.tabs.querySelector(`[data-tab-id="${id}"] .tab-main`)?.focus());
+  }
+  function switchTab(id) {
+    if (id === state.activeTabId) return;
+    closeContextMenu();
+    saveActiveTab();
+    const tab = state.tabs.find(candidate => candidate.id === id);
+    if (!tab) return;
+    cancelCurrent();
+    state.activeTabId = id;
+    state.currentPath = tab.path;
+    state.history = tab.history.slice();
+    state.historyIndex = tab.historyIndex;
+    state.selectedPath = tab.selectedPath;
+    state.selectedPaths = tab.selectedPaths.slice();
+    state.selectionAnchorPath = tab.selectionAnchorPath;
+    state.pendingScrollTop = tab.scrollTop || 0;
+    ui.path.value = tab.path; ui.filter.value = '';
+    escapeSafeText(ui.title, basename(tab.path)); ui.subtitle.textContent = 'Loading…';
+    renderBreadcrumbs(tab.path); hidePathEditor(); renderTabs(); updateNavigation(); scan(tab.path, true, false);
+  }
+  function closeTab(id) {
+    const index = state.tabs.findIndex(tab => tab.id === id);
+    if (index < 0) return;
+    if (state.tabs.length === 1) {
+      if (paneMode) window.parent.postMessage({ type: 'morrow-close-pane', paneId }, '*');
+      else if (ui.workspace.querySelector('.pane-frame')) { cancelCurrent(); ui.primaryBrowser.hidden = true; ui.paneResizer.hidden = true; }
+      return;
+    }
+    const wasActive = id === state.activeTabId;
+    if (wasActive) saveActiveTab();
+    const [closed] = state.tabs.splice(index, 1);
+    state.closedTabs.unshift({ ...closed, history: closed.history.slice(), selectedPaths: closed.selectedPaths.slice(), index });
+    state.closedTabs.length = Math.min(state.closedTabs.length, 12);
+    $('reopen-tab').disabled = false;
+    if (wasActive) {
+      state.activeTabId = null;
+      switchTab(state.tabs[Math.min(index, state.tabs.length - 1)].id);
+    } else renderTabs();
+    requestAnimationFrame(() => ui.tabs.querySelector(`[data-tab-id="${state.activeTabId}"] .tab-main`)?.focus());
+  }
+
+  function reopenTab() {
+    const closed = state.closedTabs.shift();
+    $('reopen-tab').disabled = state.closedTabs.length === 0;
+    if (!closed) return;
+    const { index, ...tab } = closed;
+    state.tabs.splice(Math.min(index, state.tabs.length), 0, { ...tab, id: `tab-${state.nextTabId++}` });
+    switchTab(state.tabs[Math.min(index, state.tabs.length - 1)].id);
+    requestAnimationFrame(() => ui.tabs.querySelector(`[data-tab-id="${state.activeTabId}"] .tab-main`)?.focus());
+  }
+  function duplicateTab(tabId = state.activeTabId) {
+    saveActiveTab();
+    const source = state.tabs.find(tab => tab.id === tabId);
+    if (!source) return;
+    const index = state.tabs.indexOf(source) + 1;
+    const copy = { ...source, id: `tab-${state.nextTabId++}`, history: source.history.slice(), selectedPaths: source.selectedPaths.slice() };
+    state.tabs.splice(index, 0, copy); renderTabs(); switchTab(copy.id);
+    requestAnimationFrame(() => ui.tabs.querySelector(`[data-tab-id="${copy.id}"] .tab-main`)?.focus());
+  }
+
+  function scheduleRender() {
+    if (state.renderFrame) return;
+    state.renderFrame = requestAnimationFrame(() => { state.renderFrame = 0; renderRows(); });
+  }
+  function scheduleSort(immediate = false) {
+    clearTimeout(state.sortTimer);
+    state.sortTimer = setTimeout(rebuildVisible, immediate ? 0 : 750);
+  }
+  function compare(a, b) {
+    if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+    let result = 0;
+    switch (state.sortKey) {
+      case 'size': result = (Number(a.size) || 0) - (Number(b.size) || 0); break;
+      case 'modified': result = (new Date(a.modified).valueOf() || 0) - (new Date(b.modified).valueOf() || 0); break;
+      case 'kind': result = collator.compare(kindOf(a), kindOf(b)); break;
+      default: result = collator.compare(a.name, b.name);
+    }
+    return (result || collator.compare(a.name, b.name)) * state.sortDir;
+  }
+  function rebuildVisible() {
+    const query = ui.filter.value.trim().toLocaleLowerCase();
+    state.visible = (query ? state.entries.filter((entry) => entry.name.toLocaleLowerCase().includes(query)) : state.entries.slice()).sort(compare);
+    state.activeIndex = state.selectedPath ? state.visible.findIndex((entry) => entry.path === state.selectedPath) : -1;
+    if (!state.loading) {
+      const available = new Set(state.entries.map(entry => entry.path));
+      state.selectedPaths = state.selectedPaths.filter(item => available.has(item));
+      if (state.selectedPath && !available.has(state.selectedPath)) state.selectedPath = state.selectedPaths.at(-1) || null;
+      updateSelectionDetails();
+    }
+    const metrics = layoutMetrics();
+    ui.spacer.style.height = `${Math.ceil(state.visible.length / metrics.columns) * metrics.rowHeight}px`;
+    if (!state.loading && ui.viewport.scrollTop > ui.spacer.offsetHeight) ui.viewport.scrollTop = Math.max(0, ui.spacer.offsetHeight - ui.viewport.clientHeight);
+    updateEmpty();
+    updateStatus();
+    scheduleRender();
+  }
+  function renderRows() {
+    const metrics = layoutMetrics();
+    const startRow = Math.max(0, Math.floor(ui.viewport.scrollTop / metrics.rowHeight) - OVERSCAN);
+    const rowCount = Math.ceil(ui.viewport.clientHeight / metrics.rowHeight) + OVERSCAN * 2;
+    const start = startRow * metrics.columns;
+    const end = Math.min(state.visible.length, (startRow + rowCount) * metrics.columns);
+    const fragment = document.createDocumentFragment();
+    for (let index = start; index < end; index++) {
+      const entry = state.visible[index];
+      const selected = state.selectedPaths.includes(entry.path);
+      const row = document.createElement('div');
+      row.className = `file-row${selected ? ' selected' : ''}${index === state.activeIndex && document.activeElement === ui.viewport ? ' focused' : ''}${state.layoutMode.includes('icons') ? ' icon-layout' : ''}`;
+      row.id = `file-row-${index}`;
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', selected ? 'true' : 'false');
+      row.setAttribute('aria-posinset', String(index + 1));
+      row.setAttribute('aria-setsize', String(state.visible.length));
+      row.setAttribute('aria-label', `${entry.name}, ${kindOf(entry)}${entry.isDirectory ? '' : `, ${formatSize(entry.size)}`}`);
+      row.style.position = 'absolute';
+      row.style.top = `${Math.floor(index / metrics.columns) * metrics.rowHeight}px`;
+      row.style.left = metrics.columns > 1 ? `${(index % metrics.columns) * metrics.itemWidth}px` : '0';
+      row.style.right = metrics.columns > 1 ? 'auto' : '0';
+      row.style.width = metrics.columns > 1 ? `${metrics.itemWidth}px` : '';
+      row.dataset.index = String(index);
+      row.dataset.path = entry.path;
+      row.draggable = false;
+      const name = document.createElement('span'); name.className = 'file-name';
+      const icon = document.createElement('span'); icon.className = `file-icon ${iconOf(entry)}`;
+      icon.dataset.path = entry.path; icon.setAttribute('aria-hidden', 'true'); icon.append(makeIcon(iconOf(entry))); if (!applyImageThumbnail(entry, icon) && !applyVideoThumbnail(entry, icon)) applySystemIcon(entry, icon);
+      const label = document.createElement('span'); label.className = 'file-name-text'; label.textContent = entry.name;
+      name.append(icon, label);
+      const modified = document.createElement('span'); modified.className = 'file-meta'; modified.textContent = formatDate(entry.modified);
+      const kind = document.createElement('span'); kind.className = 'file-meta'; kind.textContent = kindOf(entry);
+      const size = document.createElement('span'); size.className = 'file-meta file-size'; size.textContent = entry.isDirectory ? '—' : formatSize(entry.size);
+      row.append(name, modified, kind, size);
+      fragment.append(row);
+    }
+    ui.rows.replaceChildren(fragment);
+    if (state.activeIndex >= start && state.activeIndex < end) ui.viewport.setAttribute('aria-activedescendant', `file-row-${state.activeIndex}`);
+    else ui.viewport.removeAttribute('aria-activedescendant');
+  }
+  function updateEmpty() {
+    const noRows = state.visible.length === 0;
+    ui.empty.hidden = !noRows;
+    if (!noRows) return;
+    ui.empty.textContent = state.error ? `Cannot open this folder: ${state.error}` : state.loading ? 'Loading files…' : ui.filter.value.trim() ? 'No filenames match this filter.' : state.currentPath ? 'This folder is empty.' : 'Choose a location to browse files.';
+  }
+  function updateStatus() {
+    const shown = state.visible.length;
+    ui.status.textContent = state.error ? `Error: ${state.error}` : state.loading ? `Loading ${state.entries.length.toLocaleString()} items…` : state.truncated ? 'Folder listing was limited. Refresh or narrow the location.' : state.watchError ? `Live updates unavailable: ${state.watchError}` : 'Ready';
+    ui.count.textContent = `${shown.toLocaleString()} item${shown === 1 ? '' : 's'}${ui.filter.value.trim() ? ' shown' : ''}`;
+    if (state.currentPath) ui.subtitle.textContent = `${shown.toLocaleString()} item${shown === 1 ? '' : 's'}${state.loading ? ' loading' : ''}`;
+    updateCommandState();
+  }
+  function updateCommandState() {
+    const selected = state.entries.filter(entry => state.selectedPaths.includes(entry.path) && !entry.error);
+    ui.newFolder.disabled = !state.currentPath || state.loading;
+    ui.commandCopy.disabled = selected.length === 0;
+    ui.commandPaste.disabled = !state.currentPath || !state.clipboardEntries.length;
+    ui.commandRename.disabled = selected.length !== 1;
+    ui.commandRefresh.disabled = !state.currentPath;
+  }
+  function updateNavigation() {
+    ui.back.disabled = state.historyIndex <= 0;
+    ui.forward.disabled = state.historyIndex >= state.history.length - 1;
+    ui.up.disabled = !parentPath(state.currentPath);
+    ui.refresh.disabled = !state.currentPath;
+    for (const button of ui.places.querySelectorAll('.place')) {
+      const active = button.dataset.path === state.currentPath;
+      button.classList.toggle('active', active);
+      if (active) button.setAttribute('aria-current', 'location'); else button.removeAttribute('aria-current');
+    }
+  }
+  function showDetails(entry) {
+    if (!entry) {
+      ui.details.replaceChildren();
+      const box = document.createElement('div'); box.className = 'detail-placeholder'; box.setAttribute('aria-hidden', 'true'); box.textContent = '◇';
+      const text = document.createElement('p'); text.textContent = 'Select a file to see its details.';
+      ui.details.append(box, text); return;
+    }
+    ui.details.replaceChildren();
+    const icon = document.createElement('div'); icon.className = `detail-icon ${iconOf(entry)}`; icon.setAttribute('aria-hidden', 'true'); icon.append(makeIcon(iconOf(entry)));
+    const title = document.createElement('div'); title.className = 'detail-name'; title.textContent = entry.name;
+    const dl = document.createElement('dl'); dl.className = 'detail-grid';
+    const fields = [['Type', kindOf(entry)], ['Size', entry.isDirectory ? 'Folder' : formatSize(entry.size)], ['Modified', formatDate(entry.modified)], ['Path', entry.path], ['Link', entry.isSymlink ? 'Yes' : 'No']];
+    if (entry.error) fields.push(['Error', errorText(entry.error)]);
+    for (const [label, value] of fields) {
+      const dt = document.createElement('dt'); dt.textContent = label;
+      const dd = document.createElement('dd'); dd.textContent = value;
+      dl.append(dt, dd);
+    }
+    ui.details.append(icon, title, dl);
+  }
+  function showAssistantSelection(entries) {
+    ui.selectionLabel.textContent = `SELECTED FILE${entries.length === 1 ? '' : 'S'} · ${entries.length}`;
+    ui.assistantSelection.replaceChildren();
+    ui.assistantSelection.classList.toggle('empty-selection', entries.length === 0);
+    if (!entries.length) { ui.assistantSelection.textContent = 'Select files to see their context here.'; return; }
+    for (const entry of entries.slice(0, 8)) {
+      const line = document.createElement('div'); line.className = 'selected-card-line';
+      const icon = document.createElement('span'); icon.className = `selected-card-icon ${iconOf(entry)}`; icon.append(makeIcon(iconOf(entry)));
+      const body = document.createElement('div'); body.className = 'selected-card-text';
+      const name = document.createElement('span'); name.className = 'selected-card-name'; name.textContent = entry.name;
+      const meta = document.createElement('div'); meta.className = 'selected-card-meta'; meta.textContent = `${kindOf(entry)}${entry.isDirectory ? '' : ` · ${formatSize(entry.size)}`}`;
+      body.append(name, meta); line.append(icon, body); ui.assistantSelection.append(line);
+    }
+    if (entries.length > 8) { const more = document.createElement('div'); more.className = 'selected-card-more'; more.textContent = `+${entries.length - 8} more`; ui.assistantSelection.append(more); }
+  }
+  function updateSelectionDetails() {
+    const selected = state.entries.filter(entry => state.selectedPaths.includes(entry.path));
+    updateCommandState();
+    if (paneMode && document.hasFocus()) window.parent.postMessage({ type: 'morrow-pane-selection', entries: selected }, '*');
+    if (!paneMode && document.hasFocus()) state.sharedSelectionFrame = null;
+    renderSharedSelection(selected);
+  }
+  function renderSharedSelection(selected) {
+    showAssistantSelection(selected);
+    if (selected.length <= 1) { showDetails(selected[0] || null); return; }
+    ui.details.replaceChildren();
+    const title = document.createElement('div'); title.className = 'multi-selection-title'; title.textContent = `${selected.length} items selected`;
+    const size = selected.reduce((total, entry) => total + (Number(entry.size) || 0), 0);
+    const detail = document.createElement('p'); detail.textContent = `${selected.filter(entry => entry.isDirectory).length} folders · ${selected.filter(entry => !entry.isDirectory).length} files${size ? ` · ${formatSize(size)}` : ''}`;
+    ui.details.append(title, detail);
+  }
+  function showPane(pane) {
+    const assistant = pane === 'assistant';
+    ui.assistantView.classList.toggle('hidden', !assistant);
+    ui.assistantFooter.classList.toggle('hidden', !assistant);
+    ui.fileDetailsView.classList.toggle('hidden', assistant);
+    ui.assistantTab.classList.toggle('active', assistant);
+    ui.fileDetailsTab.classList.toggle('active', !assistant);
+    if (assistant) { ui.assistantTab.setAttribute('aria-current', 'page'); ui.fileDetailsTab.removeAttribute('aria-current'); }
+    else { ui.fileDetailsTab.setAttribute('aria-current', 'page'); ui.assistantTab.removeAttribute('aria-current'); }
+  }
+  function selectIndex(index, focus = false, options = {}) {
+    if (index < 0 || index >= state.visible.length) return;
+    const entry = state.visible[index];
+    if (options.range) {
+      let anchorIndex = state.visible.findIndex(item => item.path === state.selectionAnchorPath);
+      if (anchorIndex < 0) anchorIndex = state.activeIndex >= 0 ? state.activeIndex : index;
+      const range = state.visible.slice(Math.min(anchorIndex, index), Math.max(anchorIndex, index) + 1).map(item => item.path);
+      state.selectedPaths = options.additive ? [...new Set([...state.selectedPaths, ...range])] : range;
+    } else if (options.toggle) {
+      state.selectedPaths = state.selectedPaths.includes(entry.path) ? state.selectedPaths.filter(item => item !== entry.path) : [...state.selectedPaths, entry.path];
+      state.selectionAnchorPath = entry.path;
+    } else {
+      state.selectedPaths = [entry.path];
+      state.selectionAnchorPath = entry.path;
+    }
+    state.activeIndex = index;
+    state.selectedPath = entry.path;
+    updateSelectionDetails(); saveActiveTab();
+    const metrics = layoutMetrics();
+    const top = Math.floor(index / metrics.columns) * metrics.rowHeight, bottom = top + metrics.rowHeight;
+    if (top < ui.viewport.scrollTop) ui.viewport.scrollTop = top;
+    else if (bottom > ui.viewport.scrollTop + ui.viewport.clientHeight) ui.viewport.scrollTop = bottom - ui.viewport.clientHeight;
+    if (focus) ui.viewport.focus();
+    scheduleRender();
+  }
+  async function activate(entry) {
+    if (!entry) return;
+    try {
+      const result = await api.openPath(entry.path);
+      if (result?.directory) navigate(result.path || entry.path);
+    } catch (error) { state.error = errorText(error); updateStatus(); }
+  }
+  function enabledMenuItems() { return [...ui.contextMenu.querySelectorAll('[role="menuitem"]:not(:disabled):not([hidden])')]; }
+  function filterContextMenu(query = '') {
+    const normalized = query.trim().toLocaleLowerCase();
+    const actions = [...ui.contextMenu.querySelectorAll('[data-menu-action]')];
+    for (const action of actions) action.hidden = !!normalized && !action.textContent.toLocaleLowerCase().includes(normalized);
+    const children = [...ui.contextMenu.children];
+    for (const label of children.filter(child => child.classList.contains('context-menu-label'))) {
+      const start = children.indexOf(label) + 1;
+      const end = children.slice(start).findIndex(child => child.classList.contains('context-menu-label'));
+      const group = children.slice(start, end < 0 ? children.length : start + end);
+      label.hidden = !!normalized && !group.some(child => child.matches?.('[data-menu-action]:not([hidden])'));
+    }
+    for (const separator of children.filter(child => child.classList.contains('context-menu-separator'))) {
+      const index = children.indexOf(separator);
+      const before = children.slice(0, index).some(child => child.matches?.('[data-menu-action]:not([hidden])'));
+      const after = children.slice(index + 1).some(child => child.matches?.('[data-menu-action]:not([hidden])'));
+      separator.hidden = !!normalized && !(before && after);
+    }
+    ui.contextEmpty.hidden = actions.some(action => !action.hidden);
+  }
+  function closeContextMenu(restoreFocus = false) {
+    clearTimeout(state.submenuCloseTimer); state.submenuCloseTimer = null;
+    if (ui.contextMenu.hidden && ui.folderMenu.hidden && ui.layoutMenu.hidden && ui.zipMenu.hidden && ui.tabMenu.hidden && ui.sortMenu.hidden) return;
+    ui.contextMenu.hidden = true; ui.folderMenu.hidden = true; ui.layoutMenu.hidden = true; ui.zipMenu.hidden = true; ui.tabMenu.hidden = true; ui.sortMenu.hidden = true; ui.folderMenu.querySelector('[data-folder-action="layout"]')?.setAttribute('aria-expanded', 'false'); ui.commandLayout?.setAttribute('aria-expanded', 'false'); ui.commandSort?.setAttribute('aria-expanded', 'false'); ui.contextMenu.querySelector('[data-menu-action="zip"]')?.setAttribute('aria-expanded', 'false'); state.contextEntry = null; state.contextTabId = null; state.contextDockTab = null; state.contextKeyboard = false;
+    if (restoreFocus) ui.viewport.focus();
+  }
+  function openContextMenu(entry, x, y, keyboard = false) {
+    if (!entry) return;
+    closeContextMenu();
+    state.contextEntry = entry; state.contextKeyboard = keyboard;
+    const newTab = ui.contextMenu.querySelector('[data-menu-action="new-tab"]');
+    const newWindow = ui.contextMenu.querySelector('[data-menu-action="new-window"]');
+    const openWith = ui.contextMenu.querySelector('[data-menu-action="open-with"]');
+    newTab.disabled = !entry.isDirectory || entry.isSymlink;
+    newTab.title = newTab.disabled ? 'Available for folders' : '';
+    newWindow.disabled = !entry.isDirectory || entry.isSymlink;
+    newWindow.title = newWindow.disabled ? 'Available for folders' : '';
+    openWith.disabled = entry.isDirectory;
+    openWith.title = openWith.disabled ? 'Available for files' : '';
+    ui.contextSearch.value = ''; filterContextMenu();
+    ui.contextMenu.hidden = false;
+    ui.contextMenu.style.left = '0px'; ui.contextMenu.style.top = '0px';
+    const rect = ui.contextMenu.getBoundingClientRect();
+    ui.contextMenu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
+    ui.contextMenu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;
+    ui.contextSearch.focus();
+  }
+  function openFolderMenu(x, y, keyboard = false) {
+    if (!state.currentPath) return;
+    closeContextMenu();
+    const selected = state.entries.filter(entry => state.selectedPaths.includes(entry.path));
+    const copy = ui.folderMenu.querySelector('[data-folder-copy]');
+    const paste = ui.folderMenu.querySelector('[data-folder-paste]');
+    copy.disabled = selected.length === 0;
+    copy.title = selected.length ? '' : 'Select one or more items to copy';
+    paste.disabled = state.clipboardEntries.length === 0;
+    paste.title = paste.disabled ? 'Copy one or more items first' : '';
+    ui.folderMenu.hidden = false;
+    ui.folderMenu.style.left = '0px'; ui.folderMenu.style.top = '0px';
+    const rect = ui.folderMenu.getBoundingClientRect();
+    ui.folderMenu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
+    ui.folderMenu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;
+    if (keyboard) ui.folderMenu.querySelector('[role="menuitem"]')?.focus();
+  }
+  function openTabMenu(tabId, x, y, keyboard = false) {
+    const tab = state.tabs.find(candidate => candidate.id === tabId);
+    if (!tab) return;
+    closeContextMenu(); state.contextTabId = tabId;
+    ui.tabMenu.querySelector('[data-tab-action="close-pane"]').hidden = !paneMode;
+    ui.tabMenu.querySelector('[data-tab-action="close"]').disabled = state.tabs.length === 1 && !paneMode && !ui.workspace.querySelector('.pane-frame');
+    ui.tabMenu.querySelector('[data-tab-action="close-right"]').disabled = state.tabs.findIndex(candidate => candidate.id === tabId) === state.tabs.length - 1;
+    ui.tabMenu.hidden = false; ui.tabMenu.style.left = '0px'; ui.tabMenu.style.top = '0px';
+    const rect = ui.tabMenu.getBoundingClientRect();
+    ui.tabMenu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
+    ui.tabMenu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;
+    if (keyboard) ui.tabMenu.querySelector('[role="menuitem"]:not(:disabled)')?.focus();
+  }
+  function openDockTabMenu(pane, tab, x, y) {
+    closeContextMenu(); state.contextDockTab = { pane, tab };
+    ui.tabMenu.querySelector('[data-tab-action="close-others"]').disabled = true; ui.tabMenu.querySelector('[data-tab-action="close-right"]').disabled = true;
+    ui.tabMenu.hidden = false; ui.tabMenu.style.left = '0px'; ui.tabMenu.style.top = '0px'; const rect = ui.tabMenu.getBoundingClientRect();
+    ui.tabMenu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`; ui.tabMenu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;
+  }
+  function openLayoutMenu(anchor) {
+    const source = anchor.getBoundingClientRect();
+    ui.folderMenu.querySelector('[data-folder-action="layout"]')?.setAttribute('aria-expanded', 'true'); anchor.setAttribute('aria-expanded', 'true');
+    ui.layoutMenu.hidden = false;
+    ui.layoutMenu.style.left = `${Math.min(window.innerWidth - 230, source.right + 4)}px`;
+    ui.layoutMenu.style.top = `${Math.min(window.innerHeight - 180, source.top)}px`;
+    ui.layoutMenu.querySelectorAll('[data-layout-action]').forEach(item => item.setAttribute('aria-checked', String(item.dataset.layoutAction === state.layoutMode)));
+  }
+  function openSortMenu(anchor) {
+    closeContextMenu();
+    const source = anchor.getBoundingClientRect();
+    anchor.setAttribute('aria-expanded', 'true'); ui.sortMenu.hidden = false;
+    ui.sortMenu.style.left = `${Math.max(8, Math.min(window.innerWidth - 230, source.right - 180))}px`;
+    ui.sortMenu.style.top = `${Math.min(window.innerHeight - 180, source.bottom + 4)}px`;
+    ui.sortMenu.querySelectorAll('[data-command-sort]').forEach(item => item.setAttribute('aria-checked', String(item.dataset.commandSort === state.sortKey)));
+  }
+  function openZipMenu(anchor, entry) {
+    const source = anchor.getBoundingClientRect();
+    const archive = !!entry && !entry.isDirectory && ['zip', '7z', 'rar', 'tar', 'gz'].includes(entry.name.split('.').pop()?.toLocaleLowerCase());
+    anchor.setAttribute('aria-expanded', 'true');
+    ui.zipMenu.querySelector('[data-zip-action="open"]').disabled = !archive;
+    ui.zipMenu.hidden = false;
+    ui.zipMenu.style.left = `${Math.min(window.innerWidth - 230, source.right + 4)}px`;
+    ui.zipMenu.style.top = `${Math.min(window.innerHeight - 120, source.top)}px`;
+  }
+  function clearSubmenuClose() { clearTimeout(state.submenuCloseTimer); state.submenuCloseTimer = null; }
+  function scheduleSubmenuClose(menu, trigger) {
+    clearSubmenuClose();
+    state.submenuCloseTimer = setTimeout(() => {
+      if (menu.matches(':hover') || trigger.matches(':hover')) return;
+      menu.hidden = true; trigger.setAttribute('aria-expanded', 'false');
+    }, 160);
+  }
+  function closeTabs(ids) {
+    const keep = new Set(ids);
+    if (!keep.size || keep.size >= state.tabs.length) return;
+    const activeRemoved = keep.has(state.activeTabId);
+    for (const tab of state.tabs.filter(candidate => keep.has(candidate.id))) {
+      state.closedTabs.unshift({ ...tab, history: tab.history.slice(), selectedPaths: tab.selectedPaths.slice(), index: state.tabs.indexOf(tab) });
+    }
+    state.closedTabs.length = Math.min(state.closedTabs.length, 12); $('reopen-tab').disabled = false;
+    state.tabs = state.tabs.filter(tab => !keep.has(tab.id));
+    if (activeRemoved) switchTab(state.tabs[Math.min(state.tabs.length - 1, 0)].id);
+    else renderTabs();
+  }
+  function openTaskPreview(entry) {
+    ui.taskPreviewContext.textContent = `Design a task for “${entry.name}”.`;
+    ui.taskPreview.hidden = false; ui.closeTaskPreview.focus();
+  }
+  function closeTaskPreview() { ui.taskPreview.hidden = true; ui.viewport.focus(); }
+  function openRename(entry) {
+    if (!entry || entry.error) return;
+    state.renameEntry = entry; state.renameReturnFocus = document.activeElement;
+    ui.renameInput.value = entry.name; ui.renameError.hidden = true; ui.renameModal.hidden = false;
+    ui.renameInput.focus(); ui.renameInput.select();
+  }
+  function openNewFolder() {
+    if (!state.currentPath) return;
+    state.newFolderPath = state.currentPath; state.renameEntry = null; state.renameReturnFocus = document.activeElement;
+    $('rename-title').textContent = 'New folder'; document.querySelector('label[for="rename-input"]').textContent = 'Folder name'; ui.renameInput.value = 'New folder'; ui.renameError.hidden = true; ui.renameModal.hidden = false;
+    ui.renameInput.focus(); ui.renameInput.select();
+  }
+  function closeRename() {
+    ui.renameModal.hidden = true; state.renameEntry = null; state.newFolderPath = null; state.paneDialog = null; $('rename-title').textContent = 'Rename'; document.querySelector('label[for="rename-input"]').textContent = 'New name';
+    if (state.renameReturnFocus?.isConnected) state.renameReturnFocus.focus(); else ui.viewport.focus();
+  }
+  async function confirmRename() {
+    const entry = state.renameEntry;
+    const destination = state.newFolderPath;
+    const paneDialog = state.paneDialog;
+    if (!entry && !destination) return;
+    try {
+      ui.renameConfirm.disabled = true;
+      const result = destination ? await api.createFolder(destination, ui.renameInput.value) : await api.renameItem(entry.path, ui.renameInput.value);
+      state.pendingSelectionPath = result.destination;
+      ui.status.textContent = destination ? `Created “${basename(result.destination)}”.` : result.status === 'unchanged' ? 'Name is unchanged.' : `Renamed to “${basename(result.destination)}”.`;
+      closeRename();
+      if (paneDialog) { state.paneDialog = null; if (paneDialog.pane.tabs.some(tab => tab.id === paneDialog.pane.activeId && tab.path === paneDialog.path)) paneDialog.pane.load(paneDialog.path); }
+      else scan(state.currentPath, true);
+    } catch (error) { ui.renameError.textContent = errorText(error, destination ? 'The folder could not be created.' : 'The item could not be renamed.'); ui.renameError.hidden = false; ui.renameInput.focus(); }
+    finally { ui.renameConfirm.disabled = false; }
+  }
+  function copyEntries(entries) {
+    const copyable = entries.filter(entry => entry?.path && !entry.error).map(entry => ({ path: entry.path, name: entry.name, isDirectory: entry.isDirectory, isSymlink: entry.isSymlink }));
+    if (!copyable.length) return;
+    state.clipboardEntries = copyable;
+    paneChannel?.postMessage({ type: 'clipboard', entries: copyable });
+    updateCommandState();
+    ui.status.textContent = copyable.length === 1 ? `Copied “${copyable[0].name}”. Choose Paste in a destination folder.` : `Copied ${copyable.length} items. Choose Paste in a destination folder.`;
+  }
+  async function pasteIntoCurrentFolder() {
+    if (!state.currentPath || !state.clipboardEntries.length) return;
+    const entries = state.clipboardEntries.slice();
+    ui.status.textContent = entries.length === 1 ? `Copying “${entries[0].name}”…` : `Copying ${entries.length} items…`;
+    try {
+      const results = await api.copyItems(entries.map(entry => entry.path), state.currentPath);
+      ui.status.textContent = results.length === 1 ? `Copied “${entries[0].name}”.` : `Copied ${results.length} items.`;
+      scan(state.currentPath, true);
+    } catch (error) { state.error = errorText(error, 'The items could not be copied.'); updateStatus(); }
+  }
+  paneChannel?.addEventListener('message', event => {
+    if (event.data?.type === 'clipboard-request') { if (state.clipboardEntries.length) paneChannel.postMessage({ type: 'clipboard', entries: state.clipboardEntries }); return; }
+    if (event.data?.type !== 'clipboard' || !Array.isArray(event.data.entries)) return;
+    state.clipboardEntries = event.data.entries.filter(entry => typeof entry?.path === 'string').slice(0, 500);
+    updateCommandState();
+  });
+  paneChannel?.postMessage({ type: 'clipboard-request' });
+  async function runContextAction(action, entry) {
+    if (!entry) return;
+    if (action === 'zip') { openZipMenu(ui.contextMenu.querySelector('[data-menu-action="zip"]'), entry); return; }
+    closeContextMenu();
+    try {
+      if (action === 'open') await activate(entry);
+      else if (action === 'open-with' && !entry.isDirectory) { await api.openWith(entry.path); ui.status.textContent = `Choosing an app for “${entry.name}”.`; }
+      else if (action === 'new-tab' && entry.isDirectory && !entry.isSymlink) createTab(entry.path, true);
+      else if (action === 'new-window' && entry.isDirectory && !entry.isSymlink) { await api.openFolderWindow(entry.path); ui.status.textContent = `Opened “${entry.name}” in a new window.`; }
+      else if (action === 'details') {
+        if (paneMode) window.parent.postMessage({ type: 'morrow-show-details', entries: [entry] }, '*');
+        else { if (ui.workspace.classList.contains('details-hidden')) { ui.workspace.classList.remove('details-hidden'); ui.toggleDetails.setAttribute('aria-expanded', 'true'); syncAssistantRail(); } showPane('details'); showDetails(entry); }
+      } else if (action === 'copy-path') {
+        await api.copyPath(entry.path); ui.status.textContent = `Copied path for “${entry.name}”.`;
+      } else if (action === 'copy') {
+        const selected = state.entries.filter(candidate => state.selectedPaths.includes(candidate.path));
+        copyEntries(selected.length ? selected : [entry]);
+      } else if (action === 'rename') {
+        openRename(entry);
+      } else if (action === 'reveal') {
+        await api.revealPath(entry.path); ui.status.textContent = `Revealed “${entry.name}”.`;
+      } else if (action === 'add-task') openTaskPreview(entry);
+    } catch (error) { state.error = errorText(error, 'The action could not be completed.'); updateStatus(); }
+  }
+  function cancelCurrent() {
+    clearTimeout(state.sortTimer); clearTimeout(state.watchTimer);
+    if (typeof state.scanCancel === 'function') state.scanCancel();
+    if (typeof state.watchCancel === 'function') state.watchCancel();
+    state.scanCancel = state.watchCancel = null;
+  }
+  function scan(path, preserveSelection = false, retainView = preserveSelection) {
+    const preservedScroll = retainView ? ui.viewport.scrollTop : 0;
+    const preservedFocus = retainView && document.activeElement === ui.viewport;
+    cancelCurrent();
+    const generation = ++state.generation;
+    let changedDuringScan = false;
+    state.entries = []; state.visible = []; state.error = ''; state.watchError = ''; state.loading = true; state.total = null; state.truncated = false;
+    if (!preserveSelection) { state.selectedPath = null; state.selectedPaths = []; state.selectionAnchorPath = null; state.activeIndex = -1; updateSelectionDetails(); ui.viewport.scrollTop = 0; }
+    if (!retainView) rebuildVisible();
+    try {
+      try {
+        state.watchCancel = api.watch(path, (notice) => {
+          if (generation !== state.generation) return;
+          if (notice.type === 'invalidate') {
+            if (state.loading) changedDuringScan = true;
+            else { clearTimeout(state.watchTimer); state.watchTimer = setTimeout(() => scan(path, true), 250); }
+          } else if (notice.type === 'error') { state.watchError = errorText(notice.error); updateStatus(); }
+        });
+      } catch { /* A failed watcher does not block browsing. */ }
+      const cancel = api.scan(path, (event) => {
+        if (generation !== state.generation || path !== state.currentPath) return;
+        if (event.type === 'start') { state.loading = true; rememberFolder(path); updateStatus(); updateEmpty(); }
+        else if (event.type === 'chunk') { state.entries.push(...(event.entries || [])); if (!retainView) scheduleSort(); updateStatus(); }
+        else if (event.type === 'end') {
+          state.loading = false; state.total = event.total ?? state.entries.length; state.truncated = !!event.truncated;
+          clearTimeout(state.sortTimer); rebuildVisible();
+          ui.viewport.scrollTop = state.pendingScrollTop || preservedScroll;
+          state.pendingScrollTop = 0; scheduleRender();
+          if (state.pendingSelectionPath) {
+            const selectedIndex = state.visible.findIndex(entry => entry.path === state.pendingSelectionPath);
+            state.pendingSelectionPath = null;
+            if (selectedIndex >= 0) selectIndex(selectedIndex, false);
+          }
+          if (preservedFocus) ui.viewport.focus();
+          if (changedDuringScan) { clearTimeout(state.watchTimer); state.watchTimer = setTimeout(() => scan(path, true), 250); }
+        } else if (event.type === 'error') {
+          state.loading = false; state.error = errorText(event.error); clearTimeout(state.sortTimer); rebuildVisible();
+        }
+      });
+      state.scanCancel = typeof cancel === 'function' ? cancel : null;
+    } catch (error) { state.loading = false; state.error = errorText(error); rebuildVisible(); }
+  }
+  function navigate(path, record = true) {
+    if (!path) return;
+    closeContextMenu();
+    if (record) { state.history = state.history.slice(0, state.historyIndex + 1); state.history.push(path); state.historyIndex = state.history.length - 1; }
+    state.currentPath = path;
+    escapeSafeText(ui.title, basename(path));
+    ui.subtitle.textContent = 'Loading…'; ui.path.value = path;
+    hidePathEditor();
+    renderBreadcrumbs(path);
+    ui.filter.value = '';
+    updateNavigation();
+    saveActiveTab(); renderTabs();
+    scan(path);
+  }
+  async function goToEnteredPath(path) {
+    if (!path) return;
+    try {
+      const result = await api.openPath(path);
+      if (result?.directory) navigate(result.path || path);
+      hidePathEditor();
+    } catch (error) { state.error = errorText(error); updateStatus(); ui.path.select(); }
+  }
+  function renderPlaces(places) {
+    ui.places.replaceChildren();
+    let previousGroup = null;
+    let storageList = null;
+    for (const place of places) {
+      if (!place?.path) continue;
+      const group = place.group || 'Locations';
+      if (group !== previousGroup) {
+        if (group === 'Storage') {
+          const section = document.createElement('section'); section.className = 'storage-section';
+          const heading = document.createElement('button'); heading.type = 'button'; heading.className = 'storage-heading'; heading.setAttribute('aria-expanded', String(state.storageExpanded));
+          const icon = document.createElement('span'); icon.className = 'storage-heading-icon'; icon.textContent = '▰'; icon.setAttribute('aria-hidden', 'true');
+          const label = document.createElement('span'); label.textContent = 'Storage';
+          const chevron = document.createElement('span'); chevron.className = 'storage-chevron'; chevron.textContent = '⌄'; chevron.setAttribute('aria-hidden', 'true');
+          heading.append(icon, label, chevron); heading.addEventListener('click', () => { state.storageExpanded = !state.storageExpanded; renderPlaces(places); updateNavigation(); });
+          storageList = document.createElement('div'); storageList.className = 'storage-list'; storageList.hidden = !state.storageExpanded && !document.querySelector('.app-shell').classList.contains('sidebar-collapsed');
+          section.append(heading, storageList); ui.places.append(section);
+        } else { const heading = document.createElement('div'); heading.className = 'place-group'; heading.textContent = group; ui.places.append(heading); storageList = null; }
+        previousGroup = group;
+      }
+      const isStorage = group === 'Storage';
+      const button = document.createElement('button'); button.type = 'button'; button.className = `place${isStorage ? ' storage-place' : ''}`; button.dataset.path = place.path; button.title = place.path;
+      const icon = document.createElement('span'); icon.className = `place-icon ${place.icon || 'folder'}`; icon.setAttribute('aria-hidden', 'true');
+      icon.append(makeIcon(['home', 'desktop', 'documents', 'downloads', 'pictures', 'music', 'videos', 'drive'].includes(place.icon) ? place.icon : 'folder'));
+      if (isStorage && place.driveLetter) { const badge = document.createElement('span'); badge.className = 'drive-badge'; badge.textContent = place.driveLetter; icon.append(badge); }
+      const label = document.createElement('span'); label.className = 'place-label'; label.textContent = place.name || basename(place.path); button.append(icon, label);
+      button.setAttribute('aria-label', place.name || basename(place.path));
+      if (isStorage && place.storage?.total > 0) {
+        const used = Math.min(place.storage.total, Math.max(0, place.storage.used)); const percent = Math.round((used / place.storage.total) * 100);
+        const meta = document.createElement('span'); meta.className = 'storage-meta'; meta.textContent = `${formatStorage(place.storage.free)} free of ${formatStorage(place.storage.total)}`;
+        const meter = document.createElement('span'); meter.className = 'storage-meter'; meter.setAttribute('aria-hidden', 'true'); const fill = document.createElement('span'); fill.style.width = `${percent}%`; meter.append(fill);
+        button.append(meta, meter); button.setAttribute('aria-label', `${place.name || basename(place.path)}, ${formatStorage(place.storage.free)} free of ${formatStorage(place.storage.total)}`);
+      }
+      button.addEventListener('click', () => navigate(place.path)); (storageList || ui.places).append(button);
+    }
+  }
+
+  function removeTabInsertPreview() {
+    const preview = ui.tabs.querySelector('.tab-insert-preview');
+    if (!preview) { state.tabDropIndex = null; return; }
+    preview.remove(); state.tabDropIndex = null;
+  }
+  function cancelTabHover() {
+    clearTimeout(state.tabHoverTimer); state.tabHoverTimer = null; state.tabHoverId = null;
+  }
+  function scheduleTabHover(tabId) {
+    if (!tabId || state.tabHoverId === tabId) return;
+    cancelTabHover(); state.tabHoverId = tabId;
+    if (tabId === state.activeTabId) return;
+    state.tabHoverTimer = setTimeout(() => {
+      state.tabHoverTimer = null;
+      if (state.tabHoverId !== tabId || !state.dragEntries.length) return;
+      const tab = state.tabs.find(candidate => candidate.id === tabId);
+      if (!tab) return;
+      switchTab(tabId);
+      state.tabHoverId = tabId;
+      ui.status.textContent = `Opened “${basename(tab.path)}” — keep dragging or release over the tab to move.`;
+    }, 500);
+  }
+  function clearDropTargets() {
+    cancelTabHover();
+    document.querySelectorAll('.drop-target').forEach(element => element.classList.remove('drop-target'));
+    ui.tabs.classList.remove('drop-ready');
+    removeTabInsertPreview();
+  }
+  function showTabInsertPreview(event, folder) {
+    const tabs = [...ui.tabs.querySelectorAll('.tab')];
+    const pointerX = event.clientX;
+    let index = tabs.findIndex(tab => pointerX < tab.getBoundingClientRect().left + tab.getBoundingClientRect().width / 2);
+    if (index < 0) index = tabs.length;
+    if (state.tabDropIndex === index && ui.tabs.querySelector('.tab-insert-preview')) return;
+    ui.tabs.querySelector('.tab-insert-preview')?.remove();
+    state.tabDropIndex = index;
+    const preview = document.createElement('div'); preview.className = 'tab-insert-preview';
+    preview.append(makeIcon('folder', 'tab-icon'));
+    const label = document.createElement('span'); label.textContent = basename(folder.path); preview.append(label);
+    const reference = tabs[index] || $('tab-drop-hint');
+    ui.tabs.insertBefore(preview, reference);
+  }
+  function removeTabReorderPreview() {
+    ui.tabs.querySelector('.tab-reorder-marker')?.remove(); state.tabDragIndex = null;
+  }
+  function showTabReorderPreview(pointerX) {
+    if (!state.draggedTabId) return;
+    let index = state.tabDragMetrics.findIndex(metric => pointerX < metric.midpoint);
+    if (index < 0) index = state.tabDragMetrics.length;
+    if (state.tabDragIndex === index && ui.tabs.querySelector('.tab-reorder-marker')) return;
+    ui.tabs.querySelector('.tab-reorder-marker')?.remove(); state.tabDragIndex = index;
+    const marker = document.createElement('div'); marker.className = 'tab-reorder-marker'; marker.setAttribute('aria-hidden', 'true');
+    marker.dataset.index = String(index);
+    const dragged = [...ui.tabs.querySelectorAll('.tab')].find(tab => tab.dataset.tabId === state.draggedTabId);
+    marker.style.width = `${dragged?.getBoundingClientRect().width || 190}px`;
+    const siblings = [...ui.tabs.querySelectorAll('.tab')].filter(tab => tab.dataset.tabId !== state.draggedTabId);
+    ui.tabs.insertBefore(marker, siblings[index] || $('tab-drop-hint'));
+  }
+  function commitTabReorder() {
+    const from = state.tabs.findIndex(tab => tab.id === state.draggedTabId);
+    const to = state.tabDragIndex == null ? from : state.tabDragIndex;
+    if (from >= 0 && to >= 0 && from !== to) { const [tab] = state.tabs.splice(from, 1); state.tabs.splice(to, 0, tab); }
+  }
+  function finishTabDrag() {
+    if (!state.tabDragDropped && state.tabDragIndex != null && state.tabDragLastPoint) {
+      const rect = ui.tabs.getBoundingClientRect();
+      const point = state.tabDragLastPoint;
+      if (point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom) commitTabReorder();
+    }
+    const dragged = ui.tabs.querySelector('.tab-dragging');
+    dragged?.classList.remove('tab-dragging'); removeTabReorderPreview();
+    state.suppressTabClickUntil = Date.now() + 180;
+    state.draggedTabId = null; state.tabDragDropped = false; state.tabDragMetrics = []; state.tabDragLastPoint = null;
+    renderTabs();
+  }
+  function removeDragGhost(clearPointer = true) {
+    clearTimeout(state.dragGhostTimer); state.dragGhostTimer = null; state.dragPickupComplete = false; state.lastDragPoint = null;
+    state.dragGhost?.remove(); state.dragGhost = null;
+    state.nativeDragShim?.remove(); state.nativeDragShim = null;
+    if (clearPointer) state.pointerPoint = null;
+  }
+  function positionDragGhost(clientX, clientY, immediate = false) {
+    if (!state.dragGhost || !Number.isFinite(clientX) || !Number.isFinite(clientY) || clientX === 0 && clientY === 0) return;
+    state.lastDragPoint = { x: clientX, y: clientY };
+    state.dragGhost.style.left = `${clientX + 14}px`; state.dragGhost.style.top = `${clientY + 14}px`;
+  }
+  function showDragDestination(label, clientX, clientY) {
+    if (!label) { ui.dragDestination.hidden = true; return; }
+    ui.dragDestination.textContent = `Move to ${label}`;
+    ui.dragDestination.style.left = `${clientX + 18}px`;
+    ui.dragDestination.style.top = `${clientY - 30}px`;
+    ui.dragDestination.hidden = false;
+  }
+  function clearDragDestination() { ui.dragDestination.hidden = true; ui.dragDestination.textContent = ''; }
+  function createDragGhost(entries, row, event) {
+    const grabPoint = state.pointerPoint; removeDragGhost(false);
+    const first = entries[0];
+    const ghost = document.createElement('div'); ghost.className = 'drag-ghost following'; ghost.style.visibility = 'hidden';
+    const icon = document.createElement('span'); icon.className = `file-icon ${iconOf(first)}`; icon.append(makeIcon(iconOf(first)));
+    const name = document.createElement('span'); name.className = 'drag-ghost-name'; name.textContent = first.name;
+    ghost.append(icon, name);
+    if (entries.length > 1) { const count = document.createElement('span'); count.className = 'drag-ghost-count'; count.textContent = String(entries.length); ghost.append(count); }
+    document.body.append(ghost); state.dragGhost = ghost;
+    ghost.style.width = 'max-content';
+    const compactWidth = Math.min(320, Math.max(150, ghost.getBoundingClientRect().width));
+    const source = row.getBoundingClientRect();
+    const fallbackPoint = { x: source.left + Math.min(80, source.width / 3), y: source.top + source.height / 2 };
+    const eventPoint = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : null;
+    const point = grabPoint || eventPoint || fallbackPoint;
+    state.lastDragPoint = point; state.dragPickupComplete = true;
+    ghost.style.left = `${point.x + 14}px`; ghost.style.top = `${point.y + 14}px`; ghost.style.width = `${compactWidth}px`; ghost.style.height = '42px';
+    ghost.style.visibility = 'visible';
+    return ghost;
+  }
+  function startInternalDrag(candidate, event) {
+    const { row, entry, index } = candidate;
+    if (!entry || entry.error) return false;
+    closeContextMenu();
+    if (!state.selectedPaths.includes(entry.path)) {
+      state.selectedPaths = [entry.path]; state.selectedPath = entry.path; state.selectionAnchorPath = entry.path; state.activeIndex = index;
+      ui.rows.querySelectorAll('.file-row.selected').forEach(item => { item.classList.remove('selected'); item.setAttribute('aria-selected', 'false'); });
+      row.classList.add('selected'); row.setAttribute('aria-selected', 'true'); updateSelectionDetails(); saveActiveTab();
+    }
+    state.dragEntries = state.entries.filter(item => state.selectedPaths.includes(item.path)).map(item => ({ path: item.path, name: item.name, isDirectory: item.isDirectory, isSymlink: item.isSymlink }));
+    state.draggedPrimary = { path: entry.path, name: entry.name, isDirectory: entry.isDirectory, isSymlink: entry.isSymlink };
+    state.internalDragActive = true; state.dragSourceRow = row; state.internalDrop = null;
+    row.classList.add('dragging'); ui.viewport.classList.add('internal-dragging'); createDragGhost(state.dragEntries, row, event);
+    return true;
+  }
+  function updateInternalDrop(clientX, clientY) {
+    positionDragGhost(clientX, clientY, true);
+    document.querySelectorAll('.drop-target').forEach(element => element.classList.remove('drop-target'));
+    const element = document.elementFromPoint(clientX, clientY);
+    const tab = element?.closest('.tab');
+    if (tab) {
+      removeTabInsertPreview(); tab.classList.add('drop-target'); scheduleTabHover(tab.dataset.tabId);
+      const target = state.tabs.find(candidate => candidate.id === tab.dataset.tabId);
+      showDragDestination(basename(target?.path || ''), clientX, clientY);
+      state.internalDrop = { kind: 'tab', tabId: tab.dataset.tabId }; return;
+    }
+    cancelTabHover();
+    if (element && ui.tabs.contains(element) && state.draggedPrimary?.isDirectory && !state.draggedPrimary.isSymlink) {
+      showTabInsertPreview({ clientX }, state.draggedPrimary);
+      showDragDestination(`a new tab for ${state.draggedPrimary.name}`, clientX, clientY);
+      state.internalDrop = { kind: 'new-tab', index: state.tabDropIndex }; return;
+    }
+    removeTabInsertPreview();
+    const row = element?.closest('.file-row');
+    const folder = row ? state.entries.find(item => item.path === row.dataset.path) : null;
+    if (folder?.isDirectory && !folder.isSymlink && !state.dragEntries.some(entry => entry.path === folder.path)) {
+      row.classList.add('drop-target'); showDragDestination(folder.name, clientX, clientY); state.internalDrop = { kind: 'folder', path: folder.path }; return;
+    }
+    const place = element?.closest('.place');
+    if (place?.dataset.path) { place.classList.add('drop-target'); showDragDestination(place.querySelector('.place-label')?.textContent || basename(place.dataset.path), clientX, clientY); state.internalDrop = { kind: 'place', path: place.dataset.path }; return; }
+    clearDragDestination(); state.internalDrop = null;
+  }
+  function finishInternalDrag(event, canceled = false) {
+    const drop = canceled ? null : state.internalDrop;
+    const entries = state.dragEntries.slice();
+    const primary = state.draggedPrimary;
+    state.dragSourceRow?.classList.remove('dragging'); state.dragSourceRow = null;
+    state.pointerCandidate = null; state.internalDragActive = false; state.internalDrop = null; state.suppressRowClickUntil = Date.now() + 120;
+    ui.viewport.classList.remove('internal-dragging');
+    if (ui.viewport.hasPointerCapture?.(event.pointerId)) ui.viewport.releasePointerCapture(event.pointerId);
+    clearDropTargets(); clearDragDestination(); removeDragGhost(); hideDockZones();
+    if (drop?.kind === 'tab') {
+      const target = state.tabs.find(tab => tab.id === drop.tabId);
+      if (target) { if (target.id !== state.activeTabId) switchTab(target.id); void moveDraggedEntries(entries, target.path); return; }
+    } else if ((drop?.kind === 'folder' || drop?.kind === 'place') && drop.path) {
+      void moveDraggedEntries(entries, drop.path); return;
+    } else if (drop?.kind === 'new-tab' && primary?.isDirectory && !primary.isSymlink) {
+      state.dragEntries = []; state.draggedPrimary = null; createTab(primary.path, true, drop.index ?? state.tabs.length); return;
+    }
+    state.dragEntries = []; state.draggedPrimary = null; scheduleRender();
+  }
+  function draggedEntries(event) {
+    if (state.dragEntries.length) return state.dragEntries;
+    try {
+      const value = JSON.parse(event.dataTransfer?.getData('application/x-morrow-entry') || '[]');
+      return Array.isArray(value) ? value : [];
+    } catch { return []; }
+  }
+  function draggedFolder(event) {
+    if (state.draggedPrimary?.isDirectory && !state.draggedPrimary.isSymlink) return state.draggedPrimary;
+    try {
+      const value = JSON.parse(event.dataTransfer?.getData('application/x-morrow-folder') || 'null');
+      return value?.isDirectory && !value.isSymlink ? value : null;
+    } catch { return null; }
+  }
+  function rebaseOpenTabs(source, destination) {
+    const windows = state.separator === '\\';
+    const normalize = value => windows ? value.toLocaleLowerCase() : value;
+    const sourceKey = normalize(source);
+    for (const tab of state.tabs) {
+      const tabKey = normalize(tab.path);
+      if (tabKey === sourceKey || tabKey.startsWith(`${sourceKey}${state.separator}`)) {
+        const suffix = tab.path.slice(source.length);
+        tab.path = `${destination}${suffix}`;
+        tab.history = tab.history.map(item => {
+          const itemKey = normalize(item);
+          return itemKey === sourceKey || itemKey.startsWith(`${sourceKey}${state.separator}`) ? `${destination}${item.slice(source.length)}` : item;
+        });
+      }
+    }
+  }
+  async function moveDraggedEntries(entries, destinationDirectory) {
+    if (!entries?.length || !destinationDirectory || entries.some(entry => entry.path === destinationDirectory)) return;
+    clearDropTargets();
+    ui.status.textContent = entries.length === 1 ? `Moving “${entries[0].name}”…` : `Moving ${entries.length} items…`;
+    ui.status.classList.add('drag-operation');
+    try {
+      const results = await api.moveItems(entries.map(entry => entry.path), destinationDirectory);
+      const moved = results.filter(result => result.status === 'moved');
+      if (moved.length) {
+        for (const result of moved) rebaseOpenTabs(result.source, result.destination);
+        renderTabs();
+        ui.status.textContent = moved.length === 1 ? `Moved “${entries[0].name}”.` : `Moved ${moved.length} items.`;
+        scan(state.currentPath, true);
+      } else ui.status.textContent = 'The selected items are already in that folder.';
+    } catch (error) {
+      state.error = errorText(error, 'The item could not be moved.');
+      updateStatus();
+    } finally {
+      state.dragEntries = [];
+      removeDragGhost();
+      setTimeout(() => ui.status.classList.remove('drag-operation'), 1200);
+    }
+  }
+
+  let basePlaces = [];
+  let driveCheckPending = false;
+  let lastDriveCheck = 0;
+  async function refreshDrives(force = false) {
+    if (!basePlaces.length || typeof api.getDrives !== 'function' || driveCheckPending) return;
+    if (!force && Date.now() - lastDriveCheck < 5000) return;
+    driveCheckPending = true;
+    lastDriveCheck = Date.now();
+    try {
+      const drives = await api.getDrives();
+      const nonDrives = basePlaces.filter(place => place.group !== 'Storage');
+      renderPlaces(drives?.length ? [...nonDrives, ...drives] : basePlaces);
+      updateNavigation();
+    } catch { /* Keep the Home drive if discovery fails. */ }
+    finally { driveCheckPending = false; }
+  }
+
+  function showPathEditor() {
+    ui.pathDisplay.hidden = true;
+    ui.pathForm.classList.remove('hidden');
+    ui.path.focus(); ui.path.select();
+  }
+  function hidePathEditor() { ui.pathForm.classList.add('hidden'); ui.pathDisplay.hidden = false; }
+  function renderBreadcrumbs(path) {
+    ui.pathDisplay.replaceChildren();
+    const segments = [];
+    let current = path;
+    while (current && segments.length < 5) { segments.unshift({ name: basename(current), path: current }); current = parentPath(current); }
+    for (let index = 0; index < segments.length; index++) {
+      const crumb = document.createElement('button'); crumb.type = 'button'; crumb.className = `crumb${index === segments.length - 1 ? ' current' : ''}`;
+      crumb.textContent = segments[index].name; crumb.title = segments[index].path;
+      crumb.addEventListener('click', () => index === segments.length - 1 ? showPathEditor() : navigate(segments[index].path));
+      const children = document.createElement('button'); children.type = 'button'; children.className = 'crumb-children'; children.textContent = '›'; children.setAttribute('aria-expanded', 'false');
+      children.title = `Browse folders in ${segments[index].name}`; children.setAttribute('aria-label', children.title);
+      children.addEventListener('click', event => { event.stopPropagation(); openNavigation('children', segments[index].path, children); });
+      ui.pathDisplay.append(crumb, children);
+    }
+    const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'edit-path'; edit.textContent = '✎'; edit.title = 'Edit full path'; edit.setAttribute('aria-label', 'Edit full path'); edit.addEventListener('click', showPathEditor); ui.pathDisplay.append(edit);
+  }
+
+  $('path-form').addEventListener('submit', (event) => { event.preventDefault(); goToEnteredPath(ui.path.value); });
+  ui.path.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); ui.path.value = state.currentPath; hidePathEditor(); } });
+  ui.back.addEventListener('click', () => { if (state.historyIndex > 0) navigate(state.history[--state.historyIndex], false); });
+  ui.forward.addEventListener('click', () => { if (state.historyIndex < state.history.length - 1) navigate(state.history[++state.historyIndex], false); });
+  ui.up.addEventListener('click', () => navigate(parentPath(state.currentPath)));
+  ui.refresh.addEventListener('click', () => { if (state.currentPath) scan(state.currentPath, true); void refreshDrives(true); });
+  $('duplicate-tab').addEventListener('click', () => duplicateTab());
+  $('reopen-tab').addEventListener('click', reopenTab);
+  $('search-tabs').addEventListener('click', () => openNavigation('tabs'));
+  ui.navigationInput.addEventListener('input', () => { ui.navigationError.hidden = true; void updateNavigationChoices(); });
+  ui.navigationInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { event.preventDefault(); closeNavigation(); return; }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const length = state.navigationChoices.length;
+      if (!length) return;
+      state.navigationIndex = (state.navigationIndex + (event.key === 'ArrowDown' ? 1 : -1) + length) % length;
+      [...ui.navigationResults.children].forEach((item, index) => item.setAttribute('aria-selected', String(index === state.navigationIndex)));
+      ui.navigationInput.setAttribute('aria-activedescendant', `navigation-choice-${state.navigationIndex}`);
+      ui.navigationResults.children[state.navigationIndex]?.scrollIntoView({ block: 'nearest' });
+    } else if (event.key === 'Enter') { event.preventDefault(); void chooseNavigation(state.navigationChoices[state.navigationIndex]); }
+  });
+  ui.navigationModal.addEventListener('pointerdown', event => { if (event.target === ui.navigationModal) closeNavigation(); });
+  ui.navigationModal.addEventListener('keydown', event => {
+    if (event.key !== 'Tab') return;
+    event.preventDefault(); ui.navigationInput.focus();
+  });
+  ui.assistantTab.addEventListener('click', () => showPane('assistant'));
+  ui.fileDetailsTab.addEventListener('click', () => showPane('details'));
+  const sidebarToggle = $('toggle-sidebar');
+  sidebarToggle.addEventListener('click', () => {
+    const collapsed = document.querySelector('.app-shell').classList.toggle('sidebar-collapsed');
+    sidebarToggle.setAttribute('aria-expanded', String(!collapsed)); sidebarToggle.setAttribute('aria-label', collapsed ? 'Expand locations sidebar' : 'Collapse locations sidebar'); sidebarToggle.title = sidebarToggle.getAttribute('aria-label'); sidebarToggle.textContent = collapsed ? '›' : '‹';
+    const storage = ui.places.querySelector('.storage-list'); if (storage) storage.hidden = !collapsed && !state.storageExpanded;
+    scheduleRender();
+  });
+  function syncAssistantRail() {
+    if (paneMode) return;
+    const hidden = ui.workspace.classList.contains('details-hidden');
+    document.querySelector('.app-shell').classList.toggle('assistant-collapsed', hidden);
+    const arrow = $('collapse-assistant'); arrow.textContent = hidden ? '‹' : '›'; arrow.setAttribute('aria-expanded', String(!hidden)); arrow.setAttribute('aria-label', hidden ? 'Expand assistant panel' : 'Collapse assistant panel'); arrow.title = arrow.getAttribute('aria-label');
+    ui.commandDetails.setAttribute('aria-expanded', String(!hidden)); ui.commandDetails.setAttribute('aria-label', hidden ? 'Show assistant panel' : 'Collapse assistant panel'); ui.commandDetails.title = ui.commandDetails.getAttribute('aria-label');
+  }
+  $('collapse-assistant').addEventListener('click', () => ui.toggleDetails.click());
+  ui.toggleDetails.addEventListener('click', () => {
+    if (paneMode) { window.parent.postMessage({ type: 'morrow-toggle-details' }, '*'); return; }
+    const hidden = ui.workspace.classList.toggle('details-hidden');
+    ui.toggleDetails.setAttribute('aria-expanded', String(!hidden)); syncAssistantRail(); scheduleRender();
+  });
+  ui.paneResizer.addEventListener('pointerdown', event => {
+    if (ui.workspace.classList.contains('details-hidden') || window.innerWidth <= 800) return;
+    event.preventDefault();
+    state.paneResize = { pointerId: event.pointerId };
+    try { ui.paneResizer.setPointerCapture(event.pointerId); } catch { /* Pointer capture is best effort. */ }
+    document.body.classList.add('resizing-pane');
+  });
+  ui.paneResizer.addEventListener('pointermove', event => {
+    if (!state.paneResize || state.paneResize.pointerId !== event.pointerId) return;
+    if (state.splitOpen) setPrimaryPaneWidth(event.clientX - ui.workspace.getBoundingClientRect().left); else setDetailsWidth(window.innerWidth - event.clientX);
+  });
+  document.addEventListener('pointermove', event => {
+    if (state.paneResize && state.paneResize.pointerId === event.pointerId) {
+      if (state.splitOpen) setPrimaryPaneWidth(event.clientX - ui.workspace.getBoundingClientRect().left); else setDetailsWidth(window.innerWidth - event.clientX);
+    }
+  });
+  const finishPaneResize = event => {
+    if (!state.paneResize || (event?.pointerId != null && state.paneResize.pointerId !== event.pointerId)) return;
+    if (ui.paneResizer.hasPointerCapture?.(state.paneResize.pointerId)) ui.paneResizer.releasePointerCapture(state.paneResize.pointerId);
+    state.paneResize = null; document.body.classList.remove('resizing-pane'); scheduleRender();
+  };
+  ui.paneResizer.addEventListener('pointerup', finishPaneResize);
+  ui.paneResizer.addEventListener('pointercancel', finishPaneResize);
+  ui.paneResizer.addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    if (state.splitOpen) {
+      const current = ui.primaryBrowser.getBoundingClientRect().width;
+      if (event.key === 'Home') setPrimaryPaneWidth(240);
+      else if (event.key === 'End') setPrimaryPaneWidth(ui.workspace.getBoundingClientRect().width - 576);
+      else setPrimaryPaneWidth(current + (event.key === 'ArrowRight' ? 16 : -16));
+    } else {
+      const current = Number.parseInt(getComputedStyle(ui.workspace).getPropertyValue('--details-width'), 10) || 336;
+      if (event.key === 'Home') setDetailsWidth(240);
+      else if (event.key === 'End') setDetailsWidth(Math.floor(window.innerWidth * 0.55));
+      else setDetailsWidth(current + (event.key === 'ArrowLeft' ? 16 : -16));
+    }
+  });
+  const assistantResizer = $('assistant-resizer');
+  let resizingAssistant = false;
+  assistantResizer.addEventListener('pointerdown', event => { if (event.button !== 0) return; event.preventDefault(); resizingAssistant = true; assistantResizer.setPointerCapture(event.pointerId); document.body.classList.add('resizing-pane'); });
+  assistantResizer.addEventListener('pointermove', event => { if (resizingAssistant) setDetailsWidth(document.querySelector('.app-shell').getBoundingClientRect().right - event.clientX); });
+  const stopAssistantResize = () => { resizingAssistant = false; document.body.classList.remove('resizing-pane'); };
+  assistantResizer.addEventListener('pointerup', stopAssistantResize); assistantResizer.addEventListener('pointercancel', stopAssistantResize);
+  assistantResizer.addEventListener('keydown', event => { if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return; event.preventDefault(); const width = Number.parseInt(getComputedStyle(ui.workspace).getPropertyValue('--details-width'), 10) || 336; setDetailsWidth(event.key === 'Home' ? 240 : event.key === 'End' ? window.innerWidth * .55 : width + (event.key === 'ArrowLeft' ? 16 : -16)); });
+  ui.filter.addEventListener('input', () => { ui.viewport.scrollTop = 0; scheduleSort(true); });
+  ui.viewport.addEventListener('scroll', () => { closeContextMenu(); scheduleRender(); }, { passive: true });
+  ui.rows.addEventListener('click', (event) => {
+    if (Date.now() < state.suppressRowClickUntil) { state.suppressRowClickUntil = 0; event.preventDefault(); return; }
+    const row = event.target.closest('.file-row');
+    if (row) selectIndex(Number(row.dataset.index), true, { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey, additive: event.shiftKey && (event.ctrlKey || event.metaKey) });
+  });
+  ui.viewport.addEventListener('click', (event) => {
+    if (Date.now() < state.suppressRowClickUntil) { state.suppressRowClickUntil = 0; event.preventDefault(); return; }
+    if (event.target.closest('.file-row')) return;
+    state.selectedPaths = []; state.selectedPath = null; state.selectionAnchorPath = null; state.activeIndex = -1;
+    updateSelectionDetails(); saveActiveTab(); scheduleRender();
+  });
+  ui.rows.addEventListener('dblclick', (event) => {
+    if (Date.now() < state.suppressDblClickUntil) return;
+    const row = event.target.closest('.file-row');
+    if (row) activate(state.entries.find(entry => entry.path === row.dataset.path));
+  });
+  ui.rows.addEventListener('contextmenu', (event) => {
+    const row = event.target.closest('.file-row');
+    const index = row ? Number(row.dataset.index) : -1;
+    const entry = state.visible[index];
+    if (!entry) return;
+    event.preventDefault();
+    if (!state.selectedPaths.includes(entry.path)) selectIndex(index, false);
+    openContextMenu(entry, event.clientX, event.clientY);
+  });
+  ui.viewport.addEventListener('contextmenu', event => {
+    if (event.target.closest('.file-row')) return;
+    event.preventDefault(); openFolderMenu(event.clientX, event.clientY);
+  });
+  ui.rows.addEventListener('pointerdown', (event) => {
+    const row = event.target.closest('.file-row');
+    const entry = row ? state.entries.find(item => item.path === row.dataset.path) : null;
+    if (event.button !== 0 || !row || !entry || entry.error) return;
+    state.pointerPoint = { x: event.clientX, y: event.clientY };
+    state.pointerCandidate = { row, entry, index: Number(row.dataset.index), startX: event.clientX, startY: event.clientY, pointerId: event.pointerId };
+    try { ui.viewport.setPointerCapture(event.pointerId); } catch { /* Pointer capture is best effort. */ }
+  });
+  ui.viewport.addEventListener('pointermove', (event) => {
+    const candidate = state.pointerCandidate;
+    if (!candidate || candidate.pointerId !== event.pointerId || !(event.buttons & 1)) return;
+    if (!state.internalDragActive) {
+      if (Math.hypot(event.clientX - candidate.startX, event.clientY - candidate.startY) < 6) return;
+      if (!startInternalDrag(candidate, event)) return;
+    }
+    event.preventDefault(); updateInternalDrop(event.clientX, event.clientY);
+  });
+  document.addEventListener('pointermove', event => {
+    if (state.internalDragActive && !ui.viewport.contains(event.target)) updateInternalDrop(event.clientX, event.clientY);
+  });
+  ui.viewport.addEventListener('pointerup', (event) => {
+    if (state.internalDragActive) { event.preventDefault(); finishInternalDrag(event); }
+    else {
+      const candidate = state.pointerCandidate;
+      state.pointerCandidate = null;
+      if (ui.viewport.hasPointerCapture?.(event.pointerId)) ui.viewport.releasePointerCapture(event.pointerId);
+      if (candidate) {
+        const now = Date.now();
+        const doubleClick = state.lastPointerClickPath === candidate.entry.path && now - state.lastPointerClickAt <= 450;
+        state.lastPointerClickPath = doubleClick ? null : candidate.entry.path; state.lastPointerClickAt = doubleClick ? 0 : now;
+        state.suppressRowClickUntil = Date.now() + 80;
+        selectIndex(candidate.index, true, { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey, additive: event.shiftKey && (event.ctrlKey || event.metaKey) });
+        if (doubleClick) { state.suppressDblClickUntil = now + 250; void activate(candidate.entry); }
+      }
+    }
+  });
+  document.addEventListener('pointerup', event => { if (state.internalDragActive && !ui.viewport.contains(event.target)) finishInternalDrag(event); });
+  ui.viewport.addEventListener('pointercancel', (event) => { if (state.internalDragActive) finishInternalDrag(event, true); else state.pointerCandidate = null; });
+  ui.rows.addEventListener('dragstart', (event) => {
+    closeContextMenu();
+    const row = event.target.closest('.file-row');
+    const entry = row ? state.entries.find(item => item.path === row.dataset.path) : null;
+    if (!entry || entry.error) { event.preventDefault(); return; }
+    if (!state.selectedPaths.includes(entry.path)) {
+      state.selectedPaths = [entry.path]; state.selectedPath = entry.path; state.selectionAnchorPath = entry.path; state.activeIndex = Number(row.dataset.index);
+      ui.rows.querySelectorAll('.file-row.selected').forEach(item => { item.classList.remove('selected'); item.setAttribute('aria-selected', 'false'); });
+      row.classList.add('selected'); row.setAttribute('aria-selected', 'true');
+      updateSelectionDetails(); saveActiveTab();
+    }
+    state.dragEntries = state.entries.filter(item => state.selectedPaths.includes(item.path)).map(item => ({ path: item.path, name: item.name, isDirectory: item.isDirectory, isSymlink: item.isSymlink }));
+    state.draggedPrimary = { path: entry.path, name: entry.name, isDirectory: entry.isDirectory, isSymlink: entry.isSymlink };
+    event.dataTransfer.effectAllowed = 'all';
+    event.dataTransfer.setData('application/x-morrow-entry', JSON.stringify(state.dragEntries));
+    if (state.draggedPrimary.isDirectory && !state.draggedPrimary.isSymlink) event.dataTransfer.setData('application/x-morrow-folder', JSON.stringify(state.draggedPrimary));
+    event.dataTransfer.setData('text/plain', entry.name);
+    createDragGhost(state.dragEntries, row, event);
+    const transparent = document.createElement('canvas'); transparent.width = 1; transparent.height = 1;
+    Object.assign(transparent.style, { position: 'fixed', left: '0', top: '0', width: '1px', height: '1px', opacity: '0', pointerEvents: 'none' });
+    document.body.append(transparent);
+    state.nativeDragShim = transparent;
+    event.dataTransfer.setDragImage(transparent, 0, 0);
+    row.classList.add('dragging');
+  });
+  ui.rows.addEventListener('drag', (event) => { if (event.clientX || event.clientY) positionDragGhost(event.clientX, event.clientY); });
+  document.addEventListener('dragover', (event) => {
+    if (event.clientX || event.clientY) {
+      positionDragGhost(event.clientX, event.clientY);
+      if (state.draggedTabId) state.tabDragLastPoint = { x: event.clientX, y: event.clientY };
+    }
+    if (state.dragEntries.length && !ui.tabs.contains(event.target) && (state.tabHoverId || state.tabDropIndex != null)) {
+      cancelTabHover(); removeTabInsertPreview(); ui.tabs.querySelectorAll('.drop-target').forEach(tab => tab.classList.remove('drop-target'));
+    }
+  }, true);
+  ui.rows.addEventListener('dragend', () => { state.dragEntries = []; state.draggedPrimary = null; clearDragDestination(); removeDragGhost(); clearDropTargets(); scheduleRender(); });
+  ui.rows.addEventListener('dragover', (event) => {
+    const row = event.target.closest('.file-row');
+    const target = row ? state.entries.find(item => item.path === row.dataset.path) : null;
+    clearDropTargets();
+    if (!state.dragEntries.length || !target?.isDirectory || target.isSymlink || state.dragEntries.some(entry => target.path === entry.path)) return;
+    event.preventDefault(); event.dataTransfer.dropEffect = 'move'; row.classList.add('drop-target'); showDragDestination(target.name, event.clientX, event.clientY);
+  });
+  ui.rows.addEventListener('drop', (event) => {
+    const row = event.target.closest('.file-row');
+    const target = row ? state.entries.find(item => item.path === row.dataset.path) : null;
+    const entries = draggedEntries(event);
+    if (!entries.length || !target?.isDirectory || target.isSymlink) return;
+    event.preventDefault(); void moveDraggedEntries(entries, target.path);
+  });
+  ui.places.addEventListener('dragover', (event) => {
+    const place = event.target.closest('.place'); clearDropTargets();
+    if (!place || !state.dragEntries.length) return;
+    event.preventDefault(); event.dataTransfer.dropEffect = 'move'; place.classList.add('drop-target'); showDragDestination(place.querySelector('.place-label')?.textContent || basename(place.dataset.path), event.clientX, event.clientY);
+  });
+  ui.places.addEventListener('drop', (event) => {
+    const place = event.target.closest('.place');
+    const entries = draggedEntries(event);
+    if (!place || !entries.length) return;
+    event.preventDefault(); void moveDraggedEntries(entries, place.dataset.path);
+  });
+  ui.tabs.addEventListener('dragstart', (event) => {
+    const tab = event.target.closest('.tab');
+    if (!tab || event.target.closest('.tab-close')) { event.preventDefault(); return; }
+    cancelTabHover();
+    state.draggedTabId = tab.dataset.tabId; state.tabDragDropped = false; state.tabDragIndex = null; state.tabDragLastPoint = null;
+    state.tabDragMetrics = [...ui.tabs.querySelectorAll('.tab')]
+      .filter(candidate => candidate !== tab)
+      .map(candidate => { const rect = candidate.getBoundingClientRect(); return { id: candidate.dataset.tabId, midpoint: rect.left + rect.width / 2 }; });
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('application/x-morrow-tab', state.draggedTabId);
+    saveActiveTab();
+    const movingTab = state.tabs.find(item => item.id === state.draggedTabId);
+    if (movingTab) event.dataTransfer.setData('application/x-morrow-pane-tab', JSON.stringify({ paneId, tab: movingTab }));
+    if (paneMode) window.parent.postMessage({ type: 'morrow-dock-drag-start', paneId }, '*');
+    showDockZones();
+    requestAnimationFrame(() => tab.classList.add('tab-dragging'));
+  });
+  ui.tabs.addEventListener('dragend', (event) => {
+    if (!event.target.closest('.tab') || !state.draggedTabId) return;
+    if (paneMode) window.parent.postMessage({ type: 'morrow-dock-drag-end', paneId }, '*');
+    hideDockZones();
+    finishTabDrag();
+  });
+  ui.dockOverlay.addEventListener('dragover', event => {
+    if (!state.draggedTabId && !event.dataTransfer.types.includes('application/x-morrow-pane-tab')) return;
+    const zone = event.target.closest('[data-dock]'); if (!zone) return;
+    event.preventDefault(); event.dataTransfer.dropEffect = 'move'; ui.dockOverlay.querySelectorAll('.active').forEach(item => item.classList.remove('active')); zone.classList.add('active');
+  });
+  ui.dockOverlay.addEventListener('drop', event => {
+    const zone = event.target.closest('[data-dock]');
+    let transfer; try { transfer = JSON.parse(event.dataTransfer.getData('application/x-morrow-pane-tab')); } catch { return; }
+    if (!zone || typeof transfer?.tab?.path !== 'string') return;
+    event.preventDefault(); event.stopPropagation(); makeDockedPane(transfer.tab.path, zone.dataset.dock, transfer.tab); state.tabDragDropped = true; state.tabDragIndex = null; hideDockZones();
+    const message = { type: 'morrow-tab-moved', paneId: transfer.paneId, tabId: transfer.tab.id };
+    if (paneMode) window.parent.postMessage(message, '*'); else window.postMessage(message, '*');
+  });
+  ui.tabs.addEventListener('dragover', (event) => {
+    if (!state.draggedTabId && event.dataTransfer.types.includes('application/x-morrow-pane-tab')) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; return; }
+    if (state.draggedTabId) {
+      event.preventDefault(); event.dataTransfer.dropEffect = 'move'; showTabReorderPreview(event.clientX); return;
+    }
+    const targetTab = event.target.closest('.tab');
+    if (targetTab && state.dragEntries.length) {
+      event.preventDefault(); event.dataTransfer.dropEffect = 'move';
+      document.querySelectorAll('.drop-target').forEach(element => element.classList.remove('drop-target'));
+      removeTabInsertPreview(); targetTab.classList.add('drop-target'); scheduleTabHover(targetTab.dataset.tabId);
+      showDragDestination(basename(state.tabs.find(tab => tab.id === targetTab.dataset.tabId)?.path || ''), event.clientX, event.clientY); return;
+    }
+    cancelTabHover();
+    const folder = draggedFolder(event);
+    if (!folder) return;
+    event.preventDefault(); event.dataTransfer.dropEffect = 'link'; showTabInsertPreview(event, folder); showDragDestination(`a new tab for ${folder.name}`, event.clientX, event.clientY);
+  });
+  ui.tabs.addEventListener('dragleave', (event) => {
+    if (ui.tabs.contains(event.relatedTarget)) return;
+    if (!state.draggedTabId && !state.dragEntries.length) { clearDropTargets(); clearDragDestination(); }
+  });
+  ui.tabs.addEventListener('drop', (event) => {
+    if (!state.draggedTabId) {
+      const raw = event.dataTransfer.getData('application/x-morrow-pane-tab');
+      if (raw) {
+        event.preventDefault(); event.stopPropagation();
+        try {
+          const incoming = JSON.parse(raw);
+          if (incoming.paneId !== paneId && typeof incoming.tab?.path === 'string' && Array.isArray(incoming.tab.history)) {
+            const tab = { ...incoming.tab, id: `tab-${state.nextTabId++}`, history: incoming.tab.history.slice(), selectedPaths: Array.isArray(incoming.tab.selectedPaths) ? incoming.tab.selectedPaths.slice() : [] };
+            state.tabs.push(tab); renderTabs(); switchTab(tab.id);
+            const message = { type: 'morrow-tab-moved', paneId: incoming.paneId, tabId: incoming.tab.id };
+            if (paneMode) window.parent.postMessage(message, '*'); else window.postMessage(message, '*');
+          }
+        } catch { /* Ignore invalid drag data. */ }
+        return;
+      }
+    }
+    if (state.draggedTabId) {
+      event.preventDefault(); event.stopPropagation();
+      commitTabReorder();
+      state.tabDragDropped = true; return;
+    }
+    const targetTab = event.target.closest('.tab');
+    const entries = draggedEntries(event);
+    if (targetTab && entries.length) {
+      const targetId = targetTab.dataset.tabId;
+      const destination = state.tabs.find(tab => tab.id === targetId)?.path;
+      if (!destination) return;
+      event.preventDefault(); event.stopPropagation(); cancelTabHover();
+      if (targetId !== state.activeTabId) switchTab(targetId);
+      void moveDraggedEntries(entries, destination); return;
+    }
+    const folder = draggedFolder(event);
+    if (!folder) return;
+    event.preventDefault(); event.stopPropagation();
+    const insertion = state.tabDropIndex == null ? state.tabs.length : state.tabDropIndex;
+    document.querySelectorAll('.drop-target').forEach(element => element.classList.remove('drop-target'));
+    removeTabInsertPreview(false);
+    createTab(folder.path, true, insertion);
+    state.dragEntries = []; state.draggedPrimary = null; clearDragDestination(); removeDragGhost();
+  });
+  window.addEventListener('message', event => {
+    const message = event.data;
+    if (paneMode && event.source === window.parent && message?.type === 'morrow-import-tab' && typeof message.tab?.path === 'string' && Array.isArray(message.tab.history)) {
+      const tab = { ...message.tab, id: `tab-${state.nextTabId++}`, history: message.tab.history.slice(), selectedPaths: Array.isArray(message.tab.selectedPaths) ? message.tab.selectedPaths.slice() : [] };
+      state.tabs = [tab]; state.activeTabId = null; renderTabs(); switchTab(tab.id); return;
+    }
+    if (!message || message.type !== 'morrow-tab-moved' || typeof message.tabId !== 'string') return;
+    if (!paneMode && event.source !== window && ![...ui.workspace.querySelectorAll('.pane-frame')].some(frame => frame.contentWindow === event.source)) return;
+    if (paneMode && event.source !== window.parent) return;
+    if (message.paneId === paneId) {
+      if (state.tabs.length > 1) closeTab(message.tabId);
+      else if (paneMode && state.tabs[0]?.id === message.tabId) window.parent.postMessage({ type: 'morrow-close-pane', paneId }, '*');
+      else if (!paneMode && state.tabs[0]?.id === message.tabId && ui.workspace.querySelector('.pane-frame')) { cancelCurrent(); ui.primaryBrowser.hidden = true; ui.paneResizer.hidden = true; }
+    } else if (!paneMode) {
+      for (const frame of ui.workspace.querySelectorAll('.pane-frame')) if (frame.contentWindow !== event.source) frame.contentWindow.postMessage(message, '*');
+    }
+  });
+  if (!paneMode) window.addEventListener('message', event => {
+    const trustedFrame = [...ui.workspace.querySelectorAll('.pane-frame')].some(item => item.contentWindow === event.source);
+    if (trustedFrame && ['morrow-pane-selection', 'morrow-show-details'].includes(event.data?.type) && Array.isArray(event.data.entries)) {
+      const entries = event.data.entries.filter(entry => typeof entry?.path === 'string' && typeof entry.name === 'string').slice(0, 500);
+      state.sharedSelectionFrame = event.source;
+      renderSharedSelection(entries);
+      if (event.data.type === 'morrow-show-details') { ui.workspace.classList.remove('details-hidden'); ui.toggleDetails.setAttribute('aria-expanded', 'true'); syncAssistantRail(); showPane('details'); }
+      return;
+    }
+    if (trustedFrame && event.data?.type === 'morrow-toggle-details') { ui.toggleDetails.click(); return; }
+    if (trustedFrame && event.data?.type === 'morrow-dock-drag-start') { ui.dockOverlay.classList.add('visible'); return; }
+    if (trustedFrame && event.data?.type === 'morrow-dock-drag-end') { hideDockZones(); return; }
+    if (trustedFrame && event.data?.type === 'morrow-new-pane' && typeof event.data.tab?.path === 'string' && Array.isArray(event.data.tab.history)) {
+      makeDockedPane(event.data.tab.path, 'right', event.data.tab);
+      event.source.postMessage({ type: 'morrow-tab-moved', paneId: event.data.sourcePane, tabId: event.data.tab.id }, '*'); return;
+    }
+    if (event.data?.type !== 'morrow-close-pane') return;
+    const frame = [...ui.workspace.querySelectorAll('.pane-frame')].find(item => item.contentWindow === event.source);
+    if (!frame) return;
+    if (state.sharedSelectionFrame === event.source) { state.sharedSelectionFrame = null; renderSharedSelection([]); }
+    if (frame.parentElement === ui.secondaryBrowser) { frame.remove(); ui.secondaryBrowser.hidden = true; ui.paneResizer.hidden = true; }
+    else state.dockedPanes.find(pane => pane.frame === frame)?.destroy();
+    if (!ui.workspace.querySelector('.pane-frame')) { ui.primaryBrowser.hidden = false; ui.paneResizer.hidden = false; setSplitOpen(false); if (state.currentPath) scan(state.currentPath, true); }
+    renderTabs();
+  });
+  ui.viewport.addEventListener('keydown', (event) => {
+    if ((event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) && (state.activeIndex < 0 || !state.visible.length)) {
+      event.preventDefault(); const rect = ui.viewport.getBoundingClientRect(); openFolderMenu(rect.left + 40, rect.top + 40, true); return;
+    }
+    if (!state.visible.length) return;
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      event.preventDefault();
+      const index = state.activeIndex >= 0 ? state.activeIndex : 0;
+      if (state.activeIndex < 0) selectIndex(index, false);
+      const entry = state.visible[index];
+      const row = $(`file-row-${index}`);
+      const rect = row?.getBoundingClientRect();
+      openContextMenu(entry, rect ? rect.left + 34 : window.innerWidth / 2, rect ? rect.top + 20 : window.innerHeight / 2, true);
+      return;
+    }
+    const mod = event.ctrlKey || event.metaKey;
+    if (mod && event.key.toLowerCase() === 'a') {
+      event.preventDefault(); state.selectedPaths = state.visible.map(entry => entry.path); state.selectedPath = state.visible.at(-1)?.path || null; state.activeIndex = state.visible.length - 1; state.selectionAnchorPath = state.visible[0]?.path || null; updateSelectionDetails(); saveActiveTab(); scheduleRender(); return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault(); state.selectedPaths = []; state.selectedPath = null; state.selectionAnchorPath = null; updateSelectionDetails(); saveActiveTab(); scheduleRender(); return;
+    }
+    let next = state.activeIndex;
+    if (event.key === 'ArrowDown') next = Math.min(state.visible.length - 1, next + 1);
+    else if (event.key === 'ArrowUp') next = Math.max(0, next - 1);
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = state.visible.length - 1;
+    else if (event.key === 'PageDown') next = Math.min(state.visible.length - 1, next + Math.max(1, Math.floor(ui.viewport.clientHeight / rowHeight())));
+    else if (event.key === 'PageUp') next = Math.max(0, next - Math.max(1, Math.floor(ui.viewport.clientHeight / rowHeight())));
+    else if (event.key === 'Enter') { event.preventDefault(); activate(state.visible[state.activeIndex]); return; }
+    else return;
+    event.preventDefault(); selectIndex(next, true, { range: event.shiftKey, additive: event.shiftKey && mod });
+  });
+  function setSort(key) {
+    state.sortDir = state.sortKey === key ? -state.sortDir : 1;
+    state.sortKey = key;
+    document.querySelectorAll('[data-sort]').forEach((other) => {
+      const active = other.dataset.sort === key;
+      other.querySelector('.sort-mark').textContent = active ? (state.sortDir === 1 ? '↑' : '↓') : '';
+      other.setAttribute('aria-pressed', String(active));
+      other.setAttribute('aria-label', `Sort by ${other.dataset.sort}`);
+    });
+    document.querySelector(`[data-sort="${key}"]`)?.setAttribute('aria-label', `Sort by ${key}, ${state.sortDir === 1 ? 'ascending' : 'descending'}`);
+    scheduleSort(true);
+  }
+  document.querySelectorAll('[data-sort]').forEach((button) => button.addEventListener('click', () => setSort(button.dataset.sort)));
+  document.querySelector('[data-sort="name"]').setAttribute('aria-pressed', 'true');
+  document.querySelector('[data-sort="name"]').querySelector('.sort-mark').textContent = '↑';
+  ui.newFolder.addEventListener('click', openNewFolder);
+  ui.commandCopy.addEventListener('click', () => copyEntries(state.entries.filter(entry => state.selectedPaths.includes(entry.path))));
+  ui.commandPaste.addEventListener('click', () => { void pasteIntoCurrentFolder(); });
+  ui.commandRename.addEventListener('click', () => openRename(state.entries.find(entry => entry.path === state.selectedPaths[0])));
+  ui.commandRefresh.addEventListener('click', () => ui.refresh.click());
+  ui.commandDetails.addEventListener('click', () => ui.toggleDetails.click());
+  ui.toggleSplit.addEventListener('click', () => setSplitOpen(!state.splitOpen));
+  ui.secondaryClose.addEventListener('click', () => setSplitOpen(false));
+  ui.secondaryNewTab.addEventListener('click', () => createSecondaryTab(state.currentPath || secondaryTab()?.path || state.home, true));
+  document.querySelector('.secondary-command').addEventListener('click', async event => {
+    const action = event.target.closest('[data-secondary-action]')?.dataset.secondaryAction; const tab = secondaryTab();
+    if (!action || !tab) return;
+    const selected = state.secondary.entries.filter(entry => state.secondary.selectedPaths.includes(entry.path));
+    try {
+      if (action === 'new') { const name = window.prompt('New folder name', 'New folder'); if (!name) return; await api.createFolder(tab.path, name); scanSecondary(tab.path); }
+      else if (action === 'copy' && selected.length) { state.clipboardEntries = selected.map(entry => ({ path: entry.path, name: entry.name, isDirectory: entry.isDirectory, isSymlink: entry.isSymlink })); ui.status.textContent = `Copied ${selected.length} item${selected.length === 1 ? '' : 's'}.`; }
+      else if (action === 'paste' && state.clipboardEntries.length) { await api.copyItems(state.clipboardEntries.map(entry => entry.path), tab.path); scanSecondary(tab.path); }
+      else if (action === 'rename' && selected.length === 1) { const name = window.prompt('Rename item', selected[0].name); if (!name) return; await api.renameItem(selected[0].path, name); scanSecondary(tab.path); }
+    } catch (error) { state.secondary.error = errorText(error); renderSecondaryEntries(); }
+  });
+  ui.commandLayout.addEventListener('click', () => { if (ui.layoutMenu.hidden) openLayoutMenu(ui.commandLayout); else closeContextMenu(); });
+  ui.commandSort.addEventListener('click', () => { if (ui.sortMenu.hidden) openSortMenu(ui.commandSort); else closeContextMenu(); });
+  ui.sortMenu.addEventListener('click', event => {
+    const key = event.target.closest('[data-command-sort]')?.dataset.commandSort;
+    if (!key) return;
+    closeContextMenu(); setSort(key);
+  });
+  ui.contextMenu.addEventListener('click', (event) => {
+    const item = event.target.closest('[data-menu-action]');
+    if (!item || item.disabled) return;
+    const entry = state.contextEntry;
+    void runContextAction(item.dataset.menuAction, entry);
+  });
+  ui.contextSearch.addEventListener('input', () => filterContextMenu(ui.contextSearch.value));
+  ui.contextSearch.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { event.preventDefault(); closeContextMenu(true); return; }
+    if (event.key === 'ArrowDown') { event.preventDefault(); enabledMenuItems()[0]?.focus(); return; }
+    if (event.key === 'Enter') { const first = enabledMenuItems()[0]; if (first) { event.preventDefault(); first.click(); } }
+  });
+  ui.contextMenu.addEventListener('keydown', (event) => {
+    if (event.target === ui.contextSearch) return;
+    const items = enabledMenuItems();
+    const current = items.indexOf(document.activeElement);
+    let next = current;
+    if (event.key === 'ArrowDown') next = (current + 1 + items.length) % items.length;
+    else if (event.key === 'ArrowUp') next = (current - 1 + items.length) % items.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = items.length - 1;
+    else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeContextMenu(true); return; }
+    else if (event.key === 'Tab') { event.preventDefault(); next = event.shiftKey ? (current - 1 + items.length) % items.length : (current + 1 + items.length) % items.length; }
+    else return;
+    event.preventDefault(); items[next]?.focus();
+  });
+  ui.folderMenu.addEventListener('click', event => {
+    const action = event.target.closest('[data-folder-action]')?.dataset.folderAction;
+    if (!action) return;
+    if (action === 'layout') { openLayoutMenu(event.target.closest('[data-folder-action]')); return; }
+    closeContextMenu();
+    if (action === 'copy') copyEntries(state.entries.filter(entry => state.selectedPaths.includes(entry.path)));
+    else if (action === 'paste') void pasteIntoCurrentFolder();
+    else if (action === 'copy-path') void api.copyPath(state.currentPath).then(() => { ui.status.textContent = 'Copied current folder path.'; }).catch(error => { state.error = errorText(error); updateStatus(); });
+    else if (action === 'refresh') ui.refresh.click();
+    else if (action === 'goto') openNavigation();
+    else if (action === 'toggle-details') ui.toggleDetails.click();
+  });
+  ui.layoutMenu.addEventListener('click', event => {
+    const mode = event.target.closest('[data-layout-action]')?.dataset.layoutAction;
+    if (!mode) return;
+    closeContextMenu(); setLayoutMode(mode);
+  });
+  ui.zipMenu.addEventListener('click', event => {
+    const action = event.target.closest('[data-zip-action]')?.dataset.zipAction;
+    const entry = state.contextEntry;
+    if (!action || !entry || event.target.closest('[data-zip-action]')?.disabled) return;
+    closeContextMenu();
+    if (action === 'open') void activate(entry);
+  });
+  ui.zipMenu.addEventListener('keydown', event => {
+    const items = [...ui.zipMenu.querySelectorAll('[role="menuitem"]:not(:disabled)')];
+    const index = items.indexOf(document.activeElement);
+    if (event.key === 'Escape') { event.preventDefault(); ui.zipMenu.hidden = true; ui.contextMenu.querySelector('[data-menu-action="zip"]')?.setAttribute('aria-expanded', 'false'); ui.contextMenu.querySelector('[data-menu-action="zip"]')?.focus(); return; }
+    if (!['ArrowDown', 'ArrowUp', 'Tab'].includes(event.key)) return;
+    event.preventDefault(); const delta = event.key === 'ArrowUp' || (event.key === 'Tab' && event.shiftKey) ? -1 : 1;
+    items[(index + delta + items.length) % items.length]?.focus();
+  });
+  const layoutTrigger = ui.folderMenu.querySelector('[data-folder-action="layout"]');
+  layoutTrigger.addEventListener('pointerenter', () => openLayoutMenu(layoutTrigger));
+  layoutTrigger.addEventListener('pointerleave', () => scheduleSubmenuClose(ui.layoutMenu, layoutTrigger));
+  ui.layoutMenu.addEventListener('pointerenter', clearSubmenuClose);
+  ui.layoutMenu.addEventListener('pointerleave', () => scheduleSubmenuClose(ui.layoutMenu, layoutTrigger));
+  const zipTrigger = ui.contextMenu.querySelector('[data-menu-action="zip"]');
+  zipTrigger.addEventListener('pointerenter', () => { if (state.contextEntry) openZipMenu(zipTrigger, state.contextEntry); });
+  zipTrigger.addEventListener('pointerleave', () => scheduleSubmenuClose(ui.zipMenu, zipTrigger));
+  ui.zipMenu.addEventListener('pointerenter', clearSubmenuClose);
+  ui.zipMenu.addEventListener('pointerleave', () => scheduleSubmenuClose(ui.zipMenu, zipTrigger));
+  ui.layoutMenu.addEventListener('keydown', event => {
+    const items = [...ui.layoutMenu.querySelectorAll('[role="menuitemradio"]')];
+    const index = items.indexOf(document.activeElement);
+    if (event.key === 'Escape') { event.preventDefault(); ui.layoutMenu.hidden = true; ui.folderMenu.querySelector('[data-folder-action="layout"]').setAttribute('aria-expanded', 'false'); ui.folderMenu.querySelector('[data-folder-action="layout"]')?.focus(); return; }
+    if (!['ArrowDown', 'ArrowUp', 'Tab'].includes(event.key)) return;
+    event.preventDefault(); const delta = event.key === 'ArrowUp' || (event.key === 'Tab' && event.shiftKey) ? -1 : 1;
+    items[(index + delta + items.length) % items.length]?.focus();
+  });
+  ui.sortMenu.addEventListener('keydown', event => {
+    const items = [...ui.sortMenu.querySelectorAll('[role="menuitemradio"]')];
+    const index = items.indexOf(document.activeElement);
+    if (event.key === 'Escape') { event.preventDefault(); closeContextMenu(); ui.commandSort.focus(); return; }
+    if (!['ArrowDown', 'ArrowUp', 'Tab'].includes(event.key)) return;
+    event.preventDefault(); const delta = event.key === 'ArrowUp' || (event.key === 'Tab' && event.shiftKey) ? -1 : 1;
+    items[(index + delta + items.length) % items.length]?.focus();
+  });
+  ui.folderMenu.addEventListener('keydown', event => {
+    const items = [...ui.folderMenu.querySelectorAll('[role="menuitem"]')];
+    const index = items.indexOf(document.activeElement);
+    if (event.key === 'Escape') { event.preventDefault(); closeContextMenu(true); return; }
+    if (!['ArrowDown', 'ArrowUp', 'Tab'].includes(event.key)) return;
+    event.preventDefault();
+    const delta = event.key === 'ArrowUp' || (event.key === 'Tab' && event.shiftKey) ? -1 : 1;
+    items[(index + delta + items.length) % items.length]?.focus();
+  });
+  ui.tabMenu.addEventListener('click', event => {
+    const action = event.target.closest('[data-tab-action]')?.dataset.tabAction;
+    const dockContext = state.contextDockTab;
+    if (dockContext && action) {
+      const { pane, tab } = dockContext; state.contextDockTab = null; closeContextMenu();
+      if (action === 'copy-path') void api.copyPath(tab.path);
+      else if (action === 'duplicate') { const copy = { ...tab, id: `${pane.id}-tab-${pane.nextTab++}`, history: tab.history.slice() }; pane.tabs.push(copy); pane.activeId = copy.id; pane.load(copy.path); }
+      else if (action === 'move-pane') { makeDockedPane(tab.path, 'right'); pane.tabs = pane.tabs.filter(item => item !== tab); if (pane.tabs.length) { pane.activeId = pane.tabs[0].id; pane.load(pane.tabs[0].path); } else pane.destroy(); }
+      else if (action === 'close') { pane.tabs = pane.tabs.filter(item => item !== tab); if (pane.tabs.length) { pane.activeId = pane.tabs[0].id; pane.load(pane.tabs[0].path); } else pane.destroy(); }
+      return;
+    }
+    const tabId = state.contextTabId;
+    const tab = state.tabs.find(candidate => candidate.id === tabId);
+    if (!action || !tab) return;
+    closeContextMenu();
+    if (action === 'duplicate') duplicateTab(tabId);
+    else if (action === 'close-pane' && paneMode) window.parent.postMessage({ type: 'morrow-close-pane', paneId }, '*');
+    else if (action === 'move-pane') {
+      saveActiveTab();
+      if (paneMode) window.parent.postMessage({ type: 'morrow-new-pane', sourcePane: paneId, tab }, '*');
+      else { makeDockedPane(tab.path, 'right', tab); closeTab(tabId); }
+    }
+    else if (action === 'copy-path') void api.copyPath(tab.path).then(() => { ui.status.textContent = 'Copied tab folder path.'; });
+    else if (action === 'close') closeTab(tabId);
+    else if (action === 'close-others') closeTabs(state.tabs.filter(candidate => candidate.id !== tabId).map(candidate => candidate.id));
+    else if (action === 'close-right') { const index = state.tabs.findIndex(candidate => candidate.id === tabId); closeTabs(state.tabs.slice(index + 1).map(candidate => candidate.id)); }
+  });
+  ui.tabMenu.addEventListener('keydown', event => {
+    const items = [...ui.tabMenu.querySelectorAll('[role="menuitem"]:not(:disabled)')];
+    const index = items.indexOf(document.activeElement);
+    if (event.key === 'Escape') { event.preventDefault(); closeContextMenu(true); return; }
+    if (!['ArrowDown', 'ArrowUp', 'Tab'].includes(event.key)) return;
+    event.preventDefault(); const delta = event.key === 'ArrowUp' || (event.key === 'Tab' && event.shiftKey) ? -1 : 1;
+    items[(index + delta + items.length) % items.length]?.focus();
+  });
+  ui.renameConfirm.addEventListener('click', () => { void confirmRename(); });
+  ui.renameCancel.addEventListener('click', closeRename);
+  ui.renameInput.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); void confirmRename(); } else if (event.key === 'Escape') { event.preventDefault(); closeRename(); } });
+  ui.renameModal.addEventListener('pointerdown', event => { if (event.target === ui.renameModal) closeRename(); });
+  document.addEventListener('pointerdown', (event) => { if ((!ui.contextMenu.hidden && !ui.contextMenu.contains(event.target) && !ui.zipMenu.contains(event.target)) || (!ui.folderMenu.hidden && !ui.folderMenu.contains(event.target) && !ui.layoutMenu.contains(event.target)) || (!ui.layoutMenu.hidden && !ui.layoutMenu.contains(event.target) && !ui.folderMenu.contains(event.target) && !ui.commandLayout.contains(event.target)) || (!ui.sortMenu.hidden && !ui.sortMenu.contains(event.target) && !ui.commandSort.contains(event.target)) || (!ui.zipMenu.hidden && !ui.zipMenu.contains(event.target) && !ui.contextMenu.contains(event.target)) || (!ui.tabMenu.hidden && !ui.tabMenu.contains(event.target))) closeContextMenu(); });
+  ui.closeTaskPreview.addEventListener('click', closeTaskPreview);
+  ui.dismissTaskPreview.addEventListener('click', closeTaskPreview);
+  ui.taskPreview.addEventListener('pointerdown', (event) => { if (event.target === ui.taskPreview) closeTaskPreview(); });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && state.internalDragActive) {
+      event.preventDefault(); finishInternalDrag({ pointerId: state.pointerCandidate?.pointerId }, true); return;
+    }
+    if (event.key === 'Escape' && !ui.taskPreview.hidden) { event.preventDefault(); closeTaskPreview(); return; }
+    if (!ui.navigationModal.hidden) return;
+    const isMac = navigator.platform.toLowerCase().includes('mac');
+    const mod = isMac ? event.metaKey : event.ctrlKey;
+    const editable = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+    if (!editable && mod && !event.shiftKey && event.key.toLowerCase() === 'c') {
+      const selected = state.entries.filter(entry => state.selectedPaths.includes(entry.path));
+      if (selected.length) { event.preventDefault(); copyEntries(selected); }
+    }
+    if (!editable && mod && !event.shiftKey && event.key.toLowerCase() === 'v' && state.clipboardEntries.length) { event.preventDefault(); void pasteIntoCurrentFolder(); }
+    if (!editable && event.key === 'F2') { const entry = state.entries.find(candidate => candidate.path === state.selectedPath); if (entry) { event.preventDefault(); openRename(entry); } }
+    if (mod && event.key.toLowerCase() === 'l') { event.preventDefault(); showPathEditor(); }
+    if (mod && event.key.toLowerCase() === 'f') { event.preventDefault(); ui.filter.focus(); }
+    if ((isMac && event.metaKey && event.shiftKey && event.key.toLowerCase() === 'g') || (!isMac && event.ctrlKey && event.key.toLowerCase() === 'g')) { event.preventDefault(); openNavigation(); }
+    if (mod && event.shiftKey && event.key.toLowerCase() === 't') { event.preventDefault(); reopenTab(); }
+    if (mod && event.shiftKey && event.key.toLowerCase() === 'd') { event.preventDefault(); duplicateTab(); }
+    if (mod && event.shiftKey && event.key.toLowerCase() === 'f') { event.preventDefault(); openNavigation('tabs'); }
+    if (mod && !event.shiftKey && event.key.toLowerCase() === 'w') { event.preventDefault(); closeTab(state.activeTabId); }
+    if ((!isMac && event.altKey && event.key === 'ArrowLeft') || (isMac && event.metaKey && event.key === '[')) { event.preventDefault(); ui.back.click(); }
+    if ((!isMac && event.altKey && event.key === 'ArrowRight') || (isMac && event.metaKey && event.key === ']')) { event.preventDefault(); ui.forward.click(); }
+    if ((!isMac && event.altKey && event.key === 'ArrowUp') || (isMac && event.metaKey && event.key === 'ArrowUp')) { event.preventDefault(); ui.up.click(); }
+  });
+  window.addEventListener('resize', () => { closeContextMenu(); scheduleRender(); });
+  window.addEventListener('blur', () => {
+    closeContextMenu();
+    if (state.internalDragActive) finishInternalDrag({ pointerId: state.pointerCandidate?.pointerId }, true);
+  });
+  window.addEventListener('focus', () => { void refreshDrives(); });
+  window.addEventListener('beforeunload', () => { cancelCurrent(); paneChannel?.close(); });
+  if (window.innerWidth <= 800) { ui.workspace.classList.add('details-hidden'); ui.toggleDetails.setAttribute('aria-expanded', 'false'); }
+  syncAssistantRail();
+
+  if (!api) { state.error = 'Desktop file access is unavailable.'; updateStatus(); updateEmpty(); return; }
+  Promise.resolve(api.getPlaces()).then((data) => {
+    state.home = data.home || '';
+    state.separator = data.separator || '/';
+    ui.revealLabel.textContent = data.platform === 'darwin' ? 'Reveal in Finder' : 'Show in File Explorer';
+    basePlaces = data.places || [];
+    renderPlaces(basePlaces);
+    const launchPath = new URLSearchParams(window.location.search).get('path');
+    createTab(launchPath || state.home || data.places?.[0]?.path, true);
+    void refreshDrives(true);
+  }).catch((error) => { state.error = errorText(error); updateStatus(); updateEmpty(); });
+})();

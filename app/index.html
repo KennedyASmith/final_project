@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Sorlo — File explorer</title>
+  <link rel="icon" type="image/png" href="assets/sorlo-app-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="icon-accents.css">
+  <script defer src="renderer.js"></script>
+</head>
+<body>
+  <svg class="svg-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M12 2 2 10v11h7v-7h6v7h7V10z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M2 5a2 2 0 0 1 2-2h6l2.2 2.5H20a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-desktop" viewBox="0 0 24 24"><path d="M3 3h18a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-7v2h4v2H6v-2h4v-2H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm1 3v10h16V6z"/></symbol>
+    <symbol id="i-documents" viewBox="0 0 24 24"><path d="M5 2h10l5 5v15H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm8 2v5h5z"/></symbol>
+    <symbol id="i-downloads" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM11 6v8L8 11l-2 2 6 6 6-6-2-2-3 3V6z"/></symbol>
+    <symbol id="i-pictures" viewBox="0 0 24 24"><path d="M3 2h18a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm5 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM4 19h16l-5-7-3 4-2-2z"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M10 4 21 2v14a4 4 0 1 1-2-3.5V7l-7 1v10a4 4 0 1 1-2-3.5z"/></symbol>
+    <symbol id="i-videos" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM9 7v10l8-5z"/></symbol>
+    <symbol id="i-drive" viewBox="0 0 24 24"><path d="M4 3h16a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H4a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zm0 3v8h16V6zm0 10v2h12v-2z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 2h8l5 5v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm8 0v5h5M8 12h8M8 16h8"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 18 5-5 4 4 4-5 5 6"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M9 8v8l7-4zM5 7h1M5 12h1M5 17h1M18 7h1M18 12h1M18 17h1"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="2"/><path d="M2 9h20M2 16h20M9 2v20M16 2v20"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><path d="M3 3h18v5H3zM5 8v13h14V8M9 13h6"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="m9 15 6-6M8 8H6a4 4 0 0 0 0 8h3m6-8h3a4 4 0 0 1 0 8h-3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
+    <symbol id="i-rename" viewBox="0 0 24 24"><path d="m4 17-.5 3.5L7 20l11.5-11.5a2.1 2.1 0 0 0-3-3zM13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M4 7h12M4 12h9M4 17h5M19 5v14m0 0-3-3m3 3 3-3"/></symbol>
+    <symbol id="i-layout" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0 1 5M20 4v7h-7"/></symbol>
+  </svg>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Places"><div class="brand"><img class="brand-mark" src="assets/sorlo-mark.svg" alt="" aria-hidden="true"><span>Sorlo</span></div><button id="toggle-sidebar" class="sidebar-toggle" type="button" aria-label="Collapse locations sidebar" aria-expanded="true" aria-controls="places" title="Collapse locations sidebar">‹</button><nav id="places" aria-label="Locations"></nav><p class="sidebar-foot">Explorer prototype</p></aside>
+    <main class="main">
+      <div class="tab-bar"><div id="tabs" class="tabs" role="tablist" aria-label="Folders"><div id="tab-drop-hint" class="tab-drop-hint" aria-hidden="true">Drop a folder to open a new tab</div></div><div class="tab-tools"><button id="duplicate-tab" type="button" title="Duplicate current tab" aria-label="Duplicate current tab">⊞</button><button id="search-tabs" type="button" title="Search tabs" aria-label="Search tabs">⌕</button><button id="reopen-tab" type="button" title="Reopen closed tab" aria-label="Reopen closed tab" disabled>↶</button></div></div>
+      <div class="toolbar">
+        <div class="nav-buttons" aria-label="Navigation"><button id="back" type="button" aria-label="Back" title="Back">‹</button><button id="forward" type="button" aria-label="Forward" title="Forward">›</button><button id="up" type="button" aria-label="Up one folder" title="Up one folder">↑</button></div><span class="toolbar-divider" aria-hidden="true"></span>
+        <div class="path-area"><div id="path-display" class="path-display" aria-label="Current path"></div><form id="path-form" class="path-form hidden" role="search" aria-label="Go to folder"><label class="sr-only" for="path-input">Folder path</label><input id="path-input" type="text" spellcheck="false" autocomplete="off" placeholder="Enter a folder path" aria-label="Folder path"><button type="submit" aria-label="Go to path">Go</button></form></div>
+        <label class="search-wrap"><svg aria-hidden="true"><use href="#i-search"/></svg><span class="sr-only">Filter filenames in this folder</span><input id="filter-input" type="search" placeholder="Search in this folder" autocomplete="off"></label>
+      </div>
+      <div class="command-bar" aria-label="Folder commands">
+        <div class="command-group command-primary"><button id="new-folder" type="button" title="Create a folder"><svg aria-hidden="true"><use href="#i-add"/></svg><span>New folder</span></button></div>
+        <div class="command-separator" aria-hidden="true"></div>
+        <div class="command-group"><button id="command-copy" type="button" title="Copy selected items" disabled><svg aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button><button id="command-paste" type="button" title="Paste into this folder" disabled><span class="command-paste-icon" aria-hidden="true">↳</span><span>Paste</span></button><button id="command-rename" type="button" title="Rename selected item" disabled><svg aria-hidden="true"><use href="#i-rename"/></svg><span>Rename</span></button></div>
+        <div class="command-spacer"></div>
+        <div class="command-group command-view"><button id="command-sort" type="button" aria-haspopup="menu" aria-expanded="false" title="Sort files"><svg aria-hidden="true"><use href="#i-sort"/></svg><span>Sort</span><b aria-hidden="true">⌄</b></button><button id="command-layout" type="button" aria-haspopup="menu" aria-expanded="false" title="Choose layout"><svg aria-hidden="true"><use href="#i-layout"/></svg><span>View</span><b aria-hidden="true">⌄</b></button><button id="toggle-split" type="button" aria-pressed="false" title="Open split view">▯<span class="sr-only">Split view</span></button><button id="command-refresh" type="button" title="Refresh folder"><svg aria-hidden="true"><use href="#i-refresh"/></svg><span class="sr-only">Refresh</span></button><button id="command-details" type="button" title="Show or hide details pane">☷<span class="sr-only">Details pane</span></button></div>
+      </div>
+      <div class="workspace"><section id="primary-browser" class="browser" aria-labelledby="folder-title">
+        <header class="location-header"><div class="location-title"><h1 id="folder-title">Files</h1><span id="folder-subtitle">Choose a location</span></div><div class="view-actions"><button id="refresh" type="button" title="Refresh folder">↻ <span>Refresh</span></button><button id="toggle-details" type="button" aria-controls="details" aria-expanded="true">☷ <span>Details</span></button></div></header>
+        <div class="table-head" role="group" aria-label="Sort files"><button type="button" data-sort="name">Name <span class="sort-mark" aria-hidden="true"></span></button><button type="button" data-sort="modified">Modified <span class="sort-mark" aria-hidden="true"></span></button><button type="button" data-sort="kind">Kind <span class="sort-mark" aria-hidden="true"></span></button><button type="button" data-sort="size">Size <span class="sort-mark" aria-hidden="true"></span></button></div>
+        <div id="file-viewport" class="file-viewport" role="listbox" aria-label="Files" tabindex="0" aria-multiselectable="true"><div id="file-spacer" class="file-spacer"><div id="visible-rows" class="visible-rows"></div></div><div id="empty-state" class="empty-state">Choose a location to browse files.</div></div>
+        <footer class="status"><span id="status-text" role="status" aria-live="polite">Ready</span><span id="item-count"></span></footer>
+      </section><div id="pane-resizer" class="pane-resizer" role="separator" aria-orientation="vertical" aria-label="Resize details pane" tabindex="0"></div>
+      <section id="secondary-browser" class="browser secondary-browser" aria-label="Secondary folder pane" hidden>
+        <div class="secondary-pane-bar"><div id="secondary-tabs" class="secondary-tabs" role="tablist" aria-label="Secondary folder tabs"></div><button id="secondary-new-tab" type="button" title="Open current folder in a new secondary tab" aria-label="Open current folder in a new secondary tab">+</button></div>
+        <div class="secondary-nav"><span aria-hidden="true">‹</span><span aria-hidden="true">›</span><span aria-hidden="true">↑</span><div id="secondary-path" class="secondary-path" title=""></div></div>
+        <div class="secondary-command"><button type="button" data-secondary-action="new" title="New folder">＋ <span>New</span></button><button type="button" data-secondary-action="copy" title="Copy">⧉ <span>Copy</span></button><button type="button" data-secondary-action="paste" title="Paste">↳ <span>Paste</span></button><button type="button" data-secondary-action="rename" title="Rename">✎ <span>Rename</span></button><span class="secondary-command-spacer"></span><button id="secondary-close" type="button" title="Close split view" aria-label="Close split view">×</button></div>
+        <header class="secondary-location"><div><h2 id="secondary-title">Folder</h2><span id="secondary-subtitle">Loading…</span></div></header>
+        <div id="secondary-files" class="secondary-files" role="listbox" aria-label="Files in secondary pane" tabindex="0"><div id="secondary-empty" class="empty-state">Loading files…</div></div>
+        <footer class="status secondary-status"><span id="secondary-status" role="status" aria-live="polite">Ready</span><span id="secondary-count"></span></footer>
+      </section>
+      <div id="pane-dock-overlay" class="pane-dock-overlay" aria-hidden="true"><div class="dock-zone dock-left" data-dock="left">Create pane left</div><div class="dock-zone dock-right" data-dock="right">Create pane right</div><div class="dock-zone dock-bottom" data-dock="bottom">Create pane below</div></div>
+      </div>
+    </main>
+    <div id="assistant-resizer" class="pane-resizer assistant-resizer" role="separator" aria-orientation="vertical" aria-label="Resize assistant pane" tabindex="0"></div>
+    <div class="assistant-rail"><button id="collapse-assistant" class="assistant-toggle" type="button" aria-controls="details" aria-expanded="true" aria-label="Collapse assistant panel" title="Collapse assistant panel">›</button><aside id="details" class="details" aria-label="Assistant and file details">
+        <div class="assistant-head"><div class="assistant-title"><span class="spark" aria-hidden="true">✦</span><span>Ask Sorlo</span><span class="later-head">Coming later</span></div><p>Work with the files you select</p></div>
+        <div class="pane-tabs"><button id="assistant-tab" type="button" class="active" aria-current="page">Assistant</button><button id="file-details-tab" type="button">File details</button></div>
+        <div id="assistant-view" class="assistant-view"><div class="eyebrow" id="selection-label">SELECTED FILE · 0</div><div id="assistant-selection" class="selected-card empty-selection">Select a file to see its context here.</div><p class="access-note">No file contents are read for this panel.</p><div class="eyebrow suggestion-label">SUGGESTED QUESTIONS · COMING LATER</div><button type="button" class="suggestion" disabled>Summarize the main findings <span aria-hidden="true">↗</span></button><button type="button" class="suggestion" disabled>Which dates matter? <span aria-hidden="true">↗</span></button><button type="button" class="suggestion" disabled>What should I follow up on? <span aria-hidden="true">↗</span></button></div>
+        <div id="file-details-view" class="details-scroll hidden"><div class="eyebrow">FILE SELECTION</div><h2 id="details-title">File details</h2><div id="details-content" class="details-content"><div class="detail-placeholder" aria-hidden="true">◇</div><p>Select a file to see its details.</p></div></div>
+        <div id="assistant-footer" class="assistant-footer"><div class="disabled-composer" aria-disabled="true"><span>Ask about the selected file…</span><span class="send-disabled" aria-hidden="true">↑</span></div><p>Coming later. No file contents are read or sent.</p></div>
+      </aside>
+    </div>
+  </div>
+  <div id="file-context-menu" class="context-menu" role="menu" aria-label="File actions" hidden>
+    <label class="context-search"><svg aria-hidden="true"><use href="#i-search"/></svg><span class="sr-only">Search file actions</span><input id="context-menu-search" type="search" autocomplete="off" placeholder="Search actions"></label>
+    <p id="context-menu-empty" class="context-menu-empty" hidden>No matching actions</p>
+    <div class="context-menu-label" role="presentation">OPEN</div>
+    <button type="button" role="menuitem" data-menu-action="open"><span>Open</span><kbd>Enter</kbd></button>
+    <button type="button" role="menuitem" data-menu-action="open-with"><span>Open With…</span></button>
+    <button type="button" role="menuitem" data-menu-action="new-tab"><span>Open in New Tab</span></button>
+    <button type="button" role="menuitem" data-menu-action="new-window"><span>Open in New Window</span></button>
+    <div class="context-menu-separator" role="separator"></div>
+    <div class="context-menu-label" role="presentation">EDIT</div>
+    <button type="button" role="menuitem" data-menu-action="copy"><span>Copy</span><kbd>Ctrl/Cmd+C</kbd></button>
+    <button type="button" role="menuitem" data-menu-action="rename"><span>Rename…</span><kbd>F2</kbd></button>
+    <div class="context-menu-separator" role="separator"></div>
+    <div class="context-menu-label" role="presentation">ORGANIZE</div>
+    <button type="button" role="menuitem" data-menu-action="zip" aria-haspopup="menu" aria-expanded="false"><span>Zip</span><span aria-hidden="true">›</span></button>
+    <div class="context-menu-separator" role="separator"></div>
+    <div class="context-menu-label" role="presentation">INFO</div>
+    <button type="button" role="menuitem" data-menu-action="details"><span>Show File Details</span></button>
+    <button type="button" role="menuitem" data-menu-action="copy-path"><span>Copy Path</span></button>
+    <button type="button" role="menuitem" data-menu-action="reveal"><span id="reveal-label">Show in File Explorer</span></button>
+    <div class="context-menu-separator task-separator" role="separator"></div>
+    <button type="button" role="menuitem" class="context-task" data-menu-action="add-task"><span><b aria-hidden="true">✦</b> Add Task…</span><small>Preview</small></button>
+  </div>
+  <div id="folder-context-menu" class="context-menu" role="menu" aria-label="Folder background actions" hidden><div class="context-menu-label" role="presentation">EDIT</div><button type="button" role="menuitem" data-folder-action="copy" data-folder-copy><span>Copy</span><kbd>Ctrl/Cmd+C</kbd></button><button type="button" role="menuitem" data-folder-action="paste" data-folder-paste><span>Paste</span><kbd>Ctrl/Cmd+V</kbd></button><div class="context-menu-separator" role="separator"></div><div class="context-menu-label" role="presentation">NAVIGATE</div><button type="button" role="menuitem" data-folder-action="goto">Go to Folder…</button><button type="button" role="menuitem" data-folder-action="refresh">Refresh Folder</button><button type="button" role="menuitem" data-folder-action="copy-path">Copy Current Folder Path</button><div class="context-menu-separator" role="separator"></div><div class="context-menu-label" role="presentation">VIEW</div><button type="button" role="menuitem" data-folder-action="layout" aria-haspopup="menu" aria-expanded="false"><span>Layout</span><span aria-hidden="true">›</span></button><button type="button" role="menuitem" data-folder-action="toggle-details">Show or Hide Details Pane</button></div>
+  <div id="layout-context-menu" class="context-menu layout-context-menu" role="menu" aria-label="Layout" hidden><button type="button" role="menuitemradio" data-layout-action="large-icons" aria-checked="false">Large Icons</button><button type="button" role="menuitemradio" data-layout-action="medium-icons" aria-checked="false">Medium Icons</button><button type="button" role="menuitemradio" data-layout-action="comfortable-list" aria-checked="true">Comfortable List</button><button type="button" role="menuitemradio" data-layout-action="compact-list" aria-checked="false">Compact List</button></div>
+  <div id="sort-command-menu" class="context-menu layout-context-menu" role="menu" aria-label="Sort files" hidden><button type="button" role="menuitemradio" data-command-sort="name">Name</button><button type="button" role="menuitemradio" data-command-sort="modified">Date modified</button><button type="button" role="menuitemradio" data-command-sort="kind">Type</button><button type="button" role="menuitemradio" data-command-sort="size">Size</button></div>
+  <div id="zip-context-menu" class="context-menu layout-context-menu" role="menu" aria-label="Zip actions" hidden><button type="button" role="menuitem" data-zip-action="open">Open Archive</button><button type="button" role="menuitem" data-zip-action="create" disabled title="Archive creation is not available in this read-only prototype">Create ZIP…</button><button type="button" role="menuitem" data-zip-action="extract" disabled title="Archive extraction is not available in this read-only prototype">Extract to New Folder…</button></div>
+  <div id="tab-context-menu" class="context-menu" role="menu" aria-label="Folder tab actions" hidden><div class="context-menu-label" role="presentation">TAB</div><button type="button" role="menuitem" data-tab-action="duplicate">Duplicate Tab</button><button type="button" role="menuitem" data-tab-action="move-pane">Move to New Pane</button><button type="button" role="menuitem" data-tab-action="copy-path">Copy Folder Path</button><div class="context-menu-separator" role="separator"></div><div class="context-menu-label" role="presentation">CLOSE</div><button type="button" role="menuitem" data-tab-action="close">Close Tab</button><button type="button" role="menuitem" data-tab-action="close-others">Close Other Tabs</button><button type="button" role="menuitem" data-tab-action="close-right">Close Tabs to the Right</button><button type="button" role="menuitem" data-tab-action="close-pane">Close Pane</button></div>
+  <div id="drag-destination-tooltip" class="drag-destination-tooltip" role="status" aria-live="polite" hidden></div>
+  <div id="rename-modal" class="navigation-modal" role="dialog" aria-modal="true" aria-labelledby="rename-title" hidden><section class="navigation-card rename-card"><h2 id="rename-title">Rename</h2><label for="rename-input">New name</label><input id="rename-input" type="text" autocomplete="off" spellcheck="false"><p id="rename-error" role="alert" hidden></p><div class="rename-actions"><button id="rename-cancel" type="button">Cancel</button><button id="rename-confirm" type="button">Rename</button></div></section></div>
+  <div id="navigation-modal" class="navigation-modal" role="dialog" aria-modal="true" aria-labelledby="navigation-title" hidden><section class="navigation-card"><h2 id="navigation-title">Go to folder</h2><label for="navigation-input" id="navigation-label">Folder path</label><input id="navigation-input" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="navigation-results" aria-expanded="true"><div id="navigation-results" role="listbox" aria-label="Suggested folders"></div><p id="navigation-error" role="alert" hidden></p><p class="navigation-help">Use ↑ and ↓ to choose, Enter to open, Esc to close.</p></section></div>
+  <div id="task-preview-modal" class="task-preview-modal" role="dialog" aria-modal="true" aria-labelledby="task-preview-title" hidden>
+    <section class="task-preview-card">
+      <header><div><span class="preview-kicker">FUTURE FEATURE · DESIGN PREVIEW</span><h2 id="task-preview-title">Add Task</h2><p id="task-preview-context">Build an automation for this item.</p></div><button id="close-task-preview" type="button" aria-label="Close task editor preview">×</button></header>
+      <img src="../design/concepts/morrow-task-editor.png" alt="Morrow task editor concept showing an editable folder automation flow with an AI classification node and approval settings">
+      <footer><p>This is a visual concept. No task will be created and no files will be changed.</p><button id="dismiss-task-preview" type="button">Close Preview</button></footer>
+    </section>
+  </div>
+</body>
+</html>
