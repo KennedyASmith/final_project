@@ -5,7 +5,58 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { statEntry, validPath, expandPath, completeDirectories, listChildren, describeError, getPlaces, getDrives, moveItem, moveItems, copyItems, renameItem, createFolder } = require('../app/file-service');
+const { statEntry, validPath, expandPath, completeDirectories, listChildren, describeError, getPlaces, getDrives, moveItem, moveItems, copyItems, renameItem, createFolder, previewFile, searchFileContents, analyzeStorage } = require('../app/file-service');
+
+function createStoredZip(files) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  for (const [name, value] of Object.entries(files)) {
+    const fileName = Buffer.from(name, 'utf8');
+    const data = Buffer.from(value, 'utf8');
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0, 6); local.writeUInt16LE(0, 8);
+    local.writeUInt32LE(0, 14); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(fileName.length, 26);
+    localParts.push(local, fileName, data);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(0, 8); central.writeUInt16LE(0, 10);
+    central.writeUInt32LE(0, 16); central.writeUInt32LE(data.length, 20); central.writeUInt32LE(data.length, 24); central.writeUInt16LE(fileName.length, 28); central.writeUInt32LE(offset, 42);
+    centralParts.push(central, fileName);
+    offset += local.length + fileName.length + data.length;
+  }
+  const centralSize = centralParts.reduce((total, part) => total + part.length, 0);
+  const end = Buffer.alloc(22);
+  const count = Object.keys(files).length;
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(count, 8); end.writeUInt16LE(count, 10); end.writeUInt32LE(centralSize, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...localParts, ...centralParts, end]);
+}
+
+test('AskSorlo uses Office headings and cells as source locations without reading body text as a heading', async () => {
+  const { search } = require('../app/ask-sorlo-search');
+  const fixture = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'sorlo-office-search-'));
+  try {
+    const document = path.join(fixture, 'lesson.docx');
+    const slides = path.join(fixture, 'class_3.pptx');
+    const workbook = path.join(fixture, 'notes.xlsx');
+    fs.writeFileSync(document, createStoredZip({
+      'word/document.xml': '<w:document><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Hypothesis testing</w:t></w:r></w:p><w:p><w:r><w:t>Other concepts</w:t></w:r></w:p></w:document>'
+    }));
+    fs.writeFileSync(slides, createStoredZip({
+      'ppt/slides/slide1.xml': '<p:sld><a:p><a:r><a:t>Introduction</a:t></a:r></a:p><a:p><a:r><a:t>Hypothesis testing</a:t></a:r></a:p></p:sld>'
+    }));
+    fs.writeFileSync(workbook, createStoredZip({
+      'xl/sharedStrings.xml': '<sst><si><t>Hypothesis testing</t></si></sst>',
+      'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>'
+    }));
+    const signal = new AbortController().signal;
+    const question = 'Find which files cover "hypothesis testing"';
+    const scope = { files: [document, slides, workbook] };
+    const headings = await search(question, scope, { mode: 'headings' }, signal);
+    assert.deepEqual(headings.matches.map(match => match.excerpts[0].location), ['Paragraph 1', 'Sheet 1 · A1']);
+    const anywhere = await search(question, scope, {}, signal);
+    assert.equal(anywhere.matches.find(match => match.path === slides).excerpts[0].location, 'Slide 1');
+  } finally { fs.rmSync(fixture, { recursive: true, force: true }); }
+});
 
 test('directory completion is bounded, Unicode-safe, and ignores files and links', async () => {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'morrow-complete-'));
@@ -171,5 +222,94 @@ test('createFolder never overwrites an existing folder and rejects path-like nam
     assert.equal(fs.statSync(created.destination).isDirectory(), true);
     await assert.rejects(createFolder(fixture, 'Receipts'), /already exists/i);
     await assert.rejects(createFolder(fixture, '..\\outside'), /path separator/i);
+  } finally { fs.rmSync(fixture, { recursive: true, force: true }); }
+});
+
+test('local preview and content search are bounded to supported files', async () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'sorlo-preview-'));
+  try {
+    const note = path.join(fixture, 'note.md');
+    const binary = path.join(fixture, 'archive.bin');
+    fs.writeFileSync(note, '# Private plan\nThe cobalt folder contains the receipt.');
+    fs.writeFileSync(binary, Buffer.from([0, 1, 2, 3]));
+    const preview = await previewFile(note);
+    assert.equal(preview.type, 'text');
+    assert.match(preview.text, /cobalt folder/);
+    const matches = await searchFileContents([note, binary], 'receipt');
+    assert.deepEqual(matches.map(match => match.path), [note]);
+    assert.deepEqual(await searchFileContents([note], ''), []);
+  } finally { fs.rmSync(fixture, { recursive: true, force: true }); }
+});
+
+test('document previews extract bounded DOCX, RTF, and PPTX content locally', async () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'sorlo-document-preview-'));
+  try {
+    const docx = path.join(fixture, 'brief.docx');
+    fs.writeFileSync(docx, createStoredZip({
+      'word/document.xml': '<?xml version="1.0"?><w:document><w:body><w:p><w:r><w:t>Sorlo preview brief</w:t></w:r></w:p><w:p><w:r><w:t>Second paragraph</w:t></w:r></w:p></w:body></w:document>',
+      'docProps/core.xml': '<cp:coreProperties><dc:title>Preview plan</dc:title><dc:creator>Local test</dc:creator></cp:coreProperties>'
+    }));
+    const documentPreview = await previewFile(docx);
+    assert.equal(documentPreview.type, 'document');
+    assert.equal(documentPreview.format, 'DOCX');
+    assert.equal(documentPreview.fidelity, 'reduced');
+    assert.equal(documentPreview.title, 'Preview plan');
+    assert.match(documentPreview.text, /Sorlo preview brief\nSecond paragraph/);
+
+    const rtf = path.join(fixture, 'notes.rtf');
+    fs.writeFileSync(rtf, '{\\rtf1\\ansi First line\\par Second line}');
+    const rtfPreview = await previewFile(rtf);
+    assert.equal(rtfPreview.type, 'document');
+    assert.equal(rtfPreview.format, 'RTF');
+    assert.match(rtfPreview.text, /First line\nSecond line/);
+
+    const pptx = path.join(fixture, 'deck.pptx');
+    fs.writeFileSync(pptx, createStoredZip({
+      'ppt/slides/slide1.xml': '<p:sld><a:p><a:r><a:t>Opening slide</a:t></a:r></a:p></p:sld>',
+      'ppt/slides/slide2.xml': '<p:sld><a:p><a:r><a:t>Next step</a:t></a:r></a:p></p:sld>'
+    }));
+    const presentationPreview = await previewFile(pptx);
+    assert.equal(presentationPreview.type, 'presentation');
+    assert.equal(presentationPreview.slideCount, 2);
+    assert.deepEqual(presentationPreview.slides.map(slide => slide.text), ['Opening slide', 'Next step']);
+  } finally { fs.rmSync(fixture, { recursive: true, force: true }); }
+});
+
+test('preview rejects active, misleading, and malformed document formats explicitly', async () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'sorlo-preview-safety-'));
+  try {
+    const macro = path.join(fixture, 'active.docm');
+    const legacy = path.join(fixture, 'legacy.doc');
+    const svg = path.join(fixture, 'active.svg');
+    const badDocx = path.join(fixture, 'broken.docx');
+    const fakePdf = path.join(fixture, 'fake.pdf');
+    fs.writeFileSync(macro, 'not opened'); fs.writeFileSync(legacy, 'not opened');
+    fs.writeFileSync(svg, '<svg><script>alert(1)</script></svg>'); fs.writeFileSync(badDocx, 'not a zip'); fs.writeFileSync(fakePdf, 'not a pdf');
+    assert.match((await previewFile(macro)).reason, /Macro-enabled/i);
+    assert.match((await previewFile(legacy)).reason, /Legacy Office/i);
+    assert.match((await previewFile(svg)).reason, /active content/i);
+    assert.equal((await previewFile(badDocx)).code, 'malformed');
+    assert.equal((await previewFile(fakePdf)).code, 'invalid-format');
+  } finally { fs.rmSync(fixture, { recursive: true, force: true }); }
+});
+
+test('PDF preview validates the header without reading the entire document', async () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'sorlo-pdf-preview-'));
+  try {
+    const pdf = path.join(fixture, 'sample.pdf');
+    fs.writeFileSync(pdf, '%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF');
+    const preview = await previewFile(pdf);
+    assert.deepEqual(preview, { type: 'pdf', format: 'PDF', fidelity: 'thumbnail', size: fs.statSync(pdf).size });
+  } finally { fs.rmSync(fixture, { recursive: true, force: true }); }
+});
+
+test('storage analysis is read-only and lists largest files first', async () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'sorlo-storage-'));
+  try {
+    fs.writeFileSync(path.join(fixture, 'small.txt'), 'a');
+    fs.writeFileSync(path.join(fixture, 'large.txt'), 'a'.repeat(100));
+    const result = await analyzeStorage(fixture);
+    assert.equal(result.files[0].name, 'large.txt');
+    assert.equal(fs.readFileSync(path.join(fixture, 'small.txt'), 'utf8'), 'a');
   } finally { fs.rmSync(fixture, { recursive: true, force: true }); }
 });

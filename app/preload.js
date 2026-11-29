@@ -5,11 +5,34 @@ let nextId = 0;
 const frameId = `${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
 function id() { return `r${frameId}_${++nextId}`; }
 
+if (process.isMainFrame) contextBridge.exposeInMainWorld('askSorlo', {
+  settings: () => ipcRenderer.invoke('ask:settings'),
+  session: conversation => ipcRenderer.invoke('ask:session', conversation),
+  revoke: () => ipcRenderer.invoke('ask:revoke'),
+  run: input => ipcRenderer.invoke('ask:run', input),
+  hostedPreview: request => ipcRenderer.invoke('ask:preview-hosted', request),
+  runHosted: (request, token, permission) => ipcRenderer.invoke('ask:run-hosted', request, token, permission),
+  stop: (request, hostedOnly) => ipcRenderer.invoke('ask:stop', request, hostedOnly),
+  sourceStatus: paths => ipcRenderer.invoke('ask:sources-status', paths),
+  onProgress: callback => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('ask:progress', handler);
+    return () => ipcRenderer.removeListener('ask:progress', handler);
+  }
+});
+
 contextBridge.exposeInMainWorld('filemeadow', {
   getPlaces: () => ipcRenderer.invoke('fm:places'),
   getDrives: () => ipcRenderer.invoke('fm:drives'),
+  getFavorites: () => ipcRenderer.invoke('fm:favorites-list'),
+  getFavoriteDetails: () => ipcRenderer.invoke('fm:favorites-details'),
+  setFavorite: (location, favorite) => ipcRenderer.invoke('fm:favorites-set', location, favorite),
+  importFavorites: locations => ipcRenderer.invoke('fm:favorites-import', locations),
   completeDirectories: location => ipcRenderer.invoke('fm:complete-directories', location),
   listChildren: (location, query) => ipcRenderer.invoke('fm:list-children', location, query),
+  previewFile: location => ipcRenderer.invoke('fm:preview', location),
+  searchFileContents: (locations, query) => ipcRenderer.invoke('fm:search-contents', locations, query),
+  analyzeStorage: location => ipcRenderer.invoke('fm:analyze-storage', location),
   systemIcon: (location, size) => ipcRenderer.invoke('fm:system-icon', location, size),
   imageThumbnail: (location, size) => ipcRenderer.invoke('fm:image-thumbnail', location, size),
   videoThumbnail: (location, size) => ipcRenderer.invoke('fm:video-thumbnail', location, size),
