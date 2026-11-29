@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('filemeadow', {
   importFavorites: locations => ipcRenderer.invoke('fm:favorites-import', locations),
   completeDirectories: location => ipcRenderer.invoke('fm:complete-directories', location),
   listChildren: (location, query) => ipcRenderer.invoke('fm:list-children', location, query),
+  inspectFolder: location => ipcRenderer.invoke('fm:inspect-folder', location),
   previewFile: location => ipcRenderer.invoke('fm:preview', location),
   searchFileContents: (locations, query) => ipcRenderer.invoke('fm:search-contents', locations, query),
   analyzeStorage: location => ipcRenderer.invoke('fm:analyze-storage', location),

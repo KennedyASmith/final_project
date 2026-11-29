@@ -4,6 +4,66 @@
   const api = window.filemeadow;
   const $ = (id) => document.getElementById(id);
   const paneMode = new URLSearchParams(location.search).get('pane') === '1';
+  const systemLight = window.matchMedia('(prefers-color-scheme: light)');
+
+  function bindAppearanceToggle(input, key, defaultOn = true) {
+    function update(value) {
+      input.checked = value === 'on' || (value !== 'off' && defaultOn);
+      document.documentElement.toggleAttribute(`data-hide-${key}`, !input.checked);
+      scheduleRender();
+    }
+
+    const storageKey = `sorlo.${key}`;
+    let saved;
+    try { saved = localStorage.getItem(storageKey); } catch { /* Use the default. */ }
+    update(saved);
+    input.addEventListener('change', () => {
+      const value = input.checked ? 'on' : 'off';
+      update(value);
+      try { localStorage.setItem(storageKey, value); } catch { /* Keep the preference for this window. */ }
+    });
+    window.addEventListener('storage', event => {
+      if (event.key === storageKey) update(event.newValue);
+    });
+  }
+
+  function bindAppearanceSelect(select, key, fallback, apply) {
+    function update(preference) {
+      const optionExists = [...select.options].some(option => option.value === preference);
+      select.value = optionExists ? preference : fallback;
+      apply(select.value);
+    }
+
+    try { update(localStorage.getItem(key)); }
+    catch { update(fallback); }
+    select.addEventListener('change', () => {
+      update(select.value);
+      try { localStorage.setItem(key, select.value); } catch { /* Keep the preference for this window. */ }
+    });
+    window.addEventListener('storage', event => {
+      if (event.key === key) update(event.newValue);
+    });
+  }
+
+  function applyTheme(preference) {
+    document.documentElement.dataset.theme = preference === 'system'
+      ? (systemLight.matches ? 'cloud' : 'dark')
+      : preference;
+  }
+
+  const themeSelect = $('theme-select');
+  bindAppearanceSelect(themeSelect, 'sorlo.theme', 'dark', applyTheme);
+  systemLight.addEventListener('change', () => applyTheme(themeSelect.value));
+  bindAppearanceSelect($('font-select'), 'sorlo.font', 'default', preference => {
+    document.documentElement.dataset.font = preference;
+  });
+  bindAppearanceSelect($('contrast-select'), 'sorlo.contrast', 'standard', preference => {
+    document.documentElement.dataset.contrast = preference;
+  });
+  let folderDetailsTimer;
+  const folderIconPrefix = 'sorlo.folderIcon:';
+  const folderSymbols = { folder: 'Folder', documents: 'Document', pictures: 'Picture', music: 'Music', archive: 'Archive' };
+  const folderColors = { default: 'Default', blue: 'Blue', green: 'Green', pink: 'Pink', purple: 'Purple' };
   const paneId = new URLSearchParams(location.search).get('paneId') || 'root';
   let chat;
   const paneChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('morrow-pane-session') : null;
@@ -27,7 +87,9 @@
   if (paneMode) { ui.workspace.classList.add('details-hidden'); ui.toggleDetails.setAttribute('aria-expanded', 'false'); }
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
   const ROW_HEIGHT = 38;
-  function rowHeight() { return state?.layoutDensity === 'compact' ? 30 : ROW_HEIGHT; }
+  const displayFontIncrease = { default: 0, large: 2, 'extra-large': 4 };
+  function fontSizeIncrease() { return displayFontIncrease[document.documentElement.dataset.fontSize] || 0; }
+  function rowHeight() { return (state.layoutDensity === 'compact' ? 30 : ROW_HEIGHT) + 2 * fontSizeIncrease(); }
   const OVERSCAN = 8;
   const state = {
     home: '', currentPath: '', separator: '/', entries: [], visible: [],
@@ -108,7 +170,7 @@
       const fragment = document.createDocumentFragment();
       for (const entry of secondary.entries.slice().sort(compare)) {
         const row = document.createElement('button'); row.type = 'button'; row.className = 'secondary-row'; row.setAttribute('role', 'option'); row.title = entry.path;
-        const icon = document.createElement('span'); icon.className = `file-icon ${iconOf(entry)}`; icon.setAttribute('aria-hidden', 'true'); icon.append(makeIcon(iconOf(entry)));
+        const icon = document.createElement('span'); icon.className = `file-icon ${iconOf(entry)}`; icon.setAttribute('aria-hidden', 'true'); setEntryIcon(icon, entry);
         const name = document.createElement('span'); name.className = 'secondary-row-name'; name.textContent = entry.name;
         const meta = document.createElement('span'); meta.className = 'secondary-row-meta'; meta.textContent = entry.isDirectory ? 'Folder' : formatSize(entry.size);
         row.classList.toggle('selected', secondary.selectedPaths.includes(entry.path)); row.append(icon, name, meta); row.addEventListener('click', event => { secondary.selectedPaths = event.ctrlKey || event.metaKey ? (secondary.selectedPaths.includes(entry.path) ? secondary.selectedPaths.filter(item => item !== entry.path) : [...secondary.selectedPaths, entry.path]) : [entry.path]; renderSecondaryEntries(); }); row.addEventListener('dblclick', () => { if (entry.isDirectory && !entry.isSymlink) navigateSecondary(entry.path); }); fragment.append(row);
@@ -161,7 +223,7 @@
     const nav = document.createElement('div'); nav.className = 'docked-nav'; const back = document.createElement('button'); back.textContent = '‹'; back.title = 'Back'; const up = document.createElement('button'); up.textContent = '↑'; up.title = 'Up one folder'; const pathText = document.createElement('div'); pathText.className = 'docked-path'; nav.append(back, up, pathText);
     const commands = document.createElement('div'); commands.className = 'docked-command'; const newFolder = document.createElement('button'); newFolder.innerHTML = '＋ <span>New</span>'; newFolder.title = 'New folder'; const copy = document.createElement('button'); copy.innerHTML = '⧉ <span>Copy</span>'; copy.title = 'Copy'; const paste = document.createElement('button'); paste.innerHTML = '↳ <span>Paste</span>'; paste.title = 'Paste'; const rename = document.createElement('button'); rename.innerHTML = '✎ <span>Rename</span>'; rename.title = 'Rename'; const filter = document.createElement('input'); filter.type = 'search'; filter.placeholder = 'Search this folder'; filter.setAttribute('aria-label', 'Search this folder'); const refresh = document.createElement('button'); refresh.textContent = '↻'; refresh.title = 'Refresh'; commands.append(newFolder, copy, paste, rename, filter, refresh);
     const list = document.createElement('div'); list.className = 'docked-list'; list.setAttribute('role', 'listbox'); list.tabIndex = 0;
-    const status = document.createElement('footer'); status.className = 'status secondary-status'; const statusText = document.createElement('span'); const count = document.createElement('span'); status.append(statusText, count); element.append(bar, nav, commands, list, status); pane.element = element;
+    const status = document.createElement('footer'); status.className = 'status secondary-status'; const statusText = document.createElement('span'); const count = document.createElement('span'); count.className = 'docked-count'; status.append(statusText, count); element.append(bar, nav, commands, list, status); pane.element = element;
     const active = () => pane.tabs.find(tab => tab.id === pane.activeId);
     // Use the same validated dialog and backend as the main explorer.
     commands.addEventListener('click', event => {
@@ -187,7 +249,7 @@
       pathText.textContent = tab?.path || ''; pathText.title = tab?.path || ''; back.disabled = !tab || tab.index <= 0; up.disabled = !parentPath(tab?.path);
       list.replaceChildren(); const shown = pane.entries.filter(entry => entry.name.toLocaleLowerCase().includes(filter.value.trim().toLocaleLowerCase())).sort(compare);
       if (!shown.length) { const empty = document.createElement('div'); empty.className = 'empty-state'; empty.textContent = pane.error ? `Cannot open this folder: ${pane.error}` : pane.loading ? 'Loading files…' : 'This folder is empty.'; list.append(empty); }
-      else for (const entry of shown) { const row = document.createElement('button'); row.type = 'button'; row.className = `docked-row${pane.selected.includes(entry.path) ? ' selected' : ''}`; const icon = document.createElement('span'); icon.className = `file-icon ${iconOf(entry)}`; icon.append(makeIcon(iconOf(entry))); const name = document.createElement('span'); name.className = 'secondary-row-name'; name.textContent = entry.name; const meta = document.createElement('span'); meta.className = 'secondary-row-meta'; meta.textContent = entry.isDirectory ? 'Folder' : formatSize(entry.size); row.append(icon, name, meta); row.addEventListener('click', event => { pane.selected = event.ctrlKey || event.metaKey ? (pane.selected.includes(entry.path) ? pane.selected.filter(value => value !== entry.path) : [...pane.selected, entry.path]) : [entry.path]; render(); }); row.addEventListener('dblclick', () => { if (entry.isDirectory && !entry.isSymlink) navigate(entry.path); }); list.append(row); }
+      else for (const entry of shown) { const row = document.createElement('button'); row.type = 'button'; row.className = `docked-row${pane.selected.includes(entry.path) ? ' selected' : ''}`; const icon = document.createElement('span'); icon.className = `file-icon ${iconOf(entry)}`; setEntryIcon(icon, entry); const name = document.createElement('span'); name.className = 'secondary-row-name'; name.textContent = entry.name; const meta = document.createElement('span'); meta.className = 'secondary-row-meta'; meta.textContent = entry.isDirectory ? 'Folder' : formatSize(entry.size); row.append(icon, name, meta); row.addEventListener('click', event => { pane.selected = event.ctrlKey || event.metaKey ? (pane.selected.includes(entry.path) ? pane.selected.filter(value => value !== entry.path) : [...pane.selected, entry.path]) : [entry.path]; render(); }); row.addEventListener('dblclick', () => { if (entry.isDirectory && !entry.isSymlink) navigate(entry.path); }); list.append(row); }
       statusText.textContent = pane.error ? `Error: ${pane.error}` : pane.loading ? 'Loading…' : 'Ready'; count.textContent = `${shown.length.toLocaleString()} items`;
     };
     const load = (location) => { const tab = active(); if (!tab) return; if (typeof pane.scanCancel === 'function') pane.scanCancel(); pane.entries = []; pane.error = ''; pane.loading = true; render(); pane.scanCancel = api.scan(location, event => { if (active()?.path !== location) return; if (event.type === 'chunk') { pane.entries.push(...(event.entries || [])); render(); } else if (event.type === 'end') { pane.loading = false; render(); } else if (event.type === 'error') { pane.loading = false; pane.error = errorText(event.error); render(); } }); };
@@ -292,6 +354,70 @@
     });
     return true;
   }
+  function folderIconPreference(path) {
+    try { return JSON.parse(localStorage.getItem(folderIconPrefix + path)); }
+    catch { return null; }
+  }
+
+  function setEntryIcon(icon, entry) {
+    const preference = entry.isDirectory && folderIconPreference(entry.path);
+    const symbol = preference && Object.hasOwn(folderSymbols, preference.symbol) ? preference.symbol : iconOf(entry);
+    if (preference && Object.hasOwn(folderColors, preference.color)) icon.dataset.folderColor = preference.color;
+    else delete icon.dataset.folderColor;
+    icon.replaceChildren(makeIcon(symbol));
+  }
+
+  function folderIconPicker(entry, icon) {
+    const picker = document.createElement('details');
+    picker.className = 'folder-icon-picker';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Customize icon';
+    const preference = folderIconPreference(entry.path);
+    const fields = {};
+    picker.append(summary);
+    for (const [key, label, options] of [['symbol', 'Symbol', folderSymbols], ['color', 'Color', folderColors]]) {
+      const field = document.createElement('label');
+      field.textContent = label;
+      const select = document.createElement('select');
+      select.setAttribute('aria-label', label);
+      for (const [value, name] of Object.entries(options)) select.add(new Option(name, value));
+      select.value = preference?.[key] || Object.keys(options)[0];
+      fields[key] = select;
+      field.append(select);
+      picker.append(field);
+    }
+    const status = document.createElement('div');
+    status.setAttribute('role', 'status');
+    for (const [label, reset] of [['Save icon', false], ['Reset icon', true]]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', () => {
+        try {
+          const key = folderIconPrefix + entry.path;
+          if (reset) {
+            localStorage.removeItem(key);
+            fields.symbol.value = 'folder';
+            fields.color.value = 'default';
+          } else {
+            localStorage.setItem(key, JSON.stringify({ symbol: fields.symbol.value, color: fields.color.value }));
+          }
+          setEntryIcon(icon, entry);
+          scheduleRender();
+          for (const selectionIcon of ui.assistantSelection.querySelectorAll('[data-folder-path]')) {
+            if (selectionIcon.dataset.folderPath === entry.path) setEntryIcon(selectionIcon, entry);
+          }
+          status.textContent = reset ? 'Default icon restored.' : 'Folder icon saved.';
+        } catch {
+          status.textContent = 'Sorlo could not save the folder icon.';
+        }
+      });
+      picker.append(button);
+    }
+    picker.append(status);
+    return picker;
+  }
+
   function makeIcon(name, className = '') {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     if (className) svg.setAttribute('class', className);
@@ -321,8 +447,9 @@
   function layoutMetrics() {
     if (state.layoutMode === 'tree') return { rowHeight: 54, columns: 1, itemWidth: 0, treeOffset: 78 };
     if (!state.layoutMode.includes('icons')) return { rowHeight: rowHeight(), columns: 1, itemWidth: 0 };
-    const itemWidth = state.layoutMode === 'large-icons' ? 172 : 136;
-    return { rowHeight: state.layoutMode === 'large-icons' ? 148 : 122, columns: Math.max(1, Math.floor(ui.viewport.clientWidth / itemWidth)), itemWidth };
+    const extra = 2 * fontSizeIncrease();
+    const itemWidth = (state.layoutMode === 'large-icons' ? 172 : 136) + extra;
+    return { rowHeight: (state.layoutMode === 'large-icons' ? 148 : 122) + extra, columns: Math.max(1, Math.floor(ui.viewport.clientWidth / itemWidth)), itemWidth };
   }
   function setDetailsWidth(width) {
     const maximum = Math.max(240, Math.floor(window.innerWidth * 0.55));
@@ -343,10 +470,13 @@
     ui.paneResizer.setAttribute('aria-valuenow', String(next)); ui.paneResizer.setAttribute('aria-valuemin', '240'); ui.paneResizer.setAttribute('aria-valuemax', String(maximum));
   }
 
-  try {
-    const stored = JSON.parse(localStorage.getItem('morrow.recentFolders') || '[]');
-    if (Array.isArray(stored)) state.recentFolders = stored.filter(value => typeof value === 'string' && value.length < 32768).slice(0, 20);
-  } catch { /* Corrupt local history should not block browsing. */ }
+  function readRecentFolders(value) {
+    try {
+      const stored = JSON.parse(value || '[]');
+      if (Array.isArray(stored)) state.recentFolders = stored.filter(path => typeof path === 'string' && path.length > 0 && path.length < 32768).slice(0, 20);
+    } catch { /* Corrupt local history should not block browsing. */ }
+  }
+  try { readRecentFolders(localStorage.getItem('morrow.recentFolders')); } catch { /* History is optional. */ }
   let legacyFavorites = [];
   try { legacyFavorites = JSON.parse(localStorage.getItem('sorlo.favorites') || '[]').filter(value => typeof value === 'string'); } catch { legacyFavorites = []; }
   try { state.interactions = JSON.parse(localStorage.getItem('sorlo.interactions') || '{}') || {}; } catch { state.interactions = {}; }
@@ -354,8 +484,23 @@
   try { setLayoutDensity(localStorage.getItem('morrow.layoutDensity')); } catch { setLayoutDensity('comfortable'); }
   try { setLayoutMode(localStorage.getItem('morrow.layoutMode') || 'comfortable-list'); } catch { setLayoutMode('comfortable-list'); }
   try { setDetailsWidth(Number(localStorage.getItem('morrow.detailsWidth')) || 336); } catch { setDetailsWidth(336); }
+  function renderRecentWidget() {
+    const recent = $('widget-recent');
+    const buttons = state.recentFolders.slice(0, 4).map(path => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = basename(path);
+      button.title = path;
+      button.addEventListener('click', () => navigate(path));
+      return button;
+    });
+    if (buttons.length) recent.replaceChildren(...buttons);
+    else recent.textContent = 'No recent folders.';
+  }
+
   function rememberFolder(path) {
     state.recentFolders = [path, ...state.recentFolders.filter(value => value !== path)].slice(0, 20);
+    renderRecentWidget();
     try { localStorage.setItem('morrow.recentFolders', JSON.stringify(state.recentFolders)); } catch { /* History is optional. */ }
   }
   function rememberInteraction(path) {
@@ -492,9 +637,11 @@
   function renderTabs() {
     const hint = $('tab-drop-hint');
     const fragment = document.createDocumentFragment();
+    const displayOpen = !$('display-panel').hidden;
     for (const tab of state.tabs) {
-      const shell = document.createElement('div'); shell.className = `tab${tab.id === state.activeTabId ? ' active' : ''}`; shell.dataset.tabId = tab.id; shell.draggable = true;
-      const main = document.createElement('button'); main.type = 'button'; main.className = 'tab-main'; main.draggable = true; main.setAttribute('role', 'tab'); main.setAttribute('aria-selected', String(tab.id === state.activeTabId)); main.title = tab.path;
+      const active = tab.id === state.activeTabId && !displayOpen;
+      const shell = document.createElement('div'); shell.className = `tab${active ? ' active' : ''}`; shell.dataset.tabId = tab.id; shell.draggable = true;
+      const main = document.createElement('button'); main.type = 'button'; main.className = 'tab-main'; main.draggable = true; main.setAttribute('role', 'tab'); main.setAttribute('aria-selected', String(active)); main.title = tab.path;
       main.append(makeIcon('folder', 'tab-icon'));
       const label = document.createElement('span'); label.className = 'tab-label'; label.textContent = basename(tab.path); main.append(label);
       main.addEventListener('click', () => { if (!state.draggedTabId && Date.now() >= state.suppressTabClickUntil) switchTab(tab.id); });
@@ -509,6 +656,27 @@
       });
       const close = document.createElement('button'); close.type = 'button'; close.className = 'tab-close'; close.textContent = '×'; close.title = `Close ${basename(tab.path)}`; close.setAttribute('aria-label', close.title); close.disabled = state.tabs.length === 1 && !paneMode && !ui.workspace.querySelector('.pane-frame'); close.addEventListener('click', () => closeTab(tab.id));
       shell.append(main, close); fragment.append(shell);
+    }
+    if (displayOpen) {
+      const tab = document.createElement('div');
+      tab.className = 'tab active display-tab';
+      const label = document.createElement('button');
+      label.type = 'button';
+      label.id = 'display-tab';
+      label.className = 'tab-main';
+      label.setAttribute('role', 'tab');
+      label.setAttribute('aria-selected', 'true');
+      label.setAttribute('aria-controls', 'display-panel');
+      label.textContent = 'Display';
+      label.addEventListener('click', () => themeSelect.focus());
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'tab-close';
+      close.setAttribute('aria-label', 'Close Display tab');
+      close.textContent = '×';
+      close.addEventListener('click', () => setDisplayOpen(false, true));
+      tab.append(label, close);
+      fragment.append(tab);
     }
     ui.tabs.replaceChildren(fragment, hint);
   }
@@ -528,6 +696,10 @@
     requestAnimationFrame(() => ui.tabs.querySelector(`[data-tab-id="${id}"] .tab-main`)?.focus());
   }
   function switchTab(id) {
+    if (!$('display-panel').hidden) {
+      setDisplayOpen(false);
+      ui.tabs.querySelector(`[data-tab-id="${id}"] .tab-main`)?.focus();
+    }
     if (id === state.activeTabId) return;
     closeContextMenu();
     saveActiveTab();
@@ -728,6 +900,7 @@
       row.setAttribute('aria-label', `${entry.name}, ${kindOf(entry)}${entry.isDirectory ? '' : `, ${formatSize(entry.size)}`}`);
       row.style.position = 'absolute';
       row.style.top = `${(metrics.treeOffset || 0) + Math.floor(index / metrics.columns) * metrics.rowHeight}px`;
+      if (fontSizeIncrease()) row.style.height = `${metrics.rowHeight}px`;
       row.style.left = state.layoutMode === 'tree' ? `${24 + (Number(entry._treeDepth) || 0) * 34}px` : metrics.columns > 1 ? `${(index % metrics.columns) * metrics.itemWidth}px` : '0';
       row.style.right = metrics.columns > 1 ? 'auto' : state.layoutMode === 'tree' ? '12px' : '0';
       row.style.width = metrics.columns > 1 ? `${metrics.itemWidth}px` : '';
@@ -743,7 +916,7 @@
         } else { const gap = document.createElement('span'); gap.className = 'tree-spacer'; gap.style.width = '19px'; name.append(gap); }
       }
       const icon = document.createElement('span'); icon.className = `file-icon ${iconOf(entry)}`;
-      icon.dataset.path = entry.path; icon.setAttribute('aria-hidden', 'true'); icon.append(makeIcon(iconOf(entry))); if (!applyImageThumbnail(entry, icon) && !applyVideoThumbnail(entry, icon)) applySystemIcon(entry, icon);
+      icon.dataset.path = entry.path; icon.setAttribute('aria-hidden', 'true'); setEntryIcon(icon, entry); if (!applyImageThumbnail(entry, icon) && !applyVideoThumbnail(entry, icon)) applySystemIcon(entry, icon);
       const label = document.createElement('span'); label.className = 'file-name-text'; label.textContent = entry.name;
       const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = `favorite-toggle${state.favorites.has(entry.path) ? ' active' : ''}`; favorite.dataset.favoritePath = entry.path; favorite.setAttribute('aria-label', `${state.favorites.has(entry.path) ? 'Remove' : 'Add'} ${entry.name} ${state.favorites.has(entry.path) ? 'from' : 'to'} Sorlo Favorites`); favorite.title = favorite.getAttribute('aria-label'); favorite.textContent = state.favorites.has(entry.path) ? '★' : '☆';
       name.append(icon, label, favorite);
@@ -792,27 +965,74 @@
     }
   }
   function showDetails(entry) {
+    clearTimeout(folderDetailsTimer);
     if (!entry) {
       ui.details.replaceChildren();
       const box = document.createElement('div'); box.className = 'detail-placeholder'; box.setAttribute('aria-hidden', 'true'); box.textContent = '◇';
-      const text = document.createElement('p'); text.textContent = 'Select a file to see its details.';
+      const text = document.createElement('p'); text.textContent = 'Select a file or folder to see its details.';
       ui.details.append(box, text); ui.filePreview.textContent = 'Select one item to preview it inside Sorlo.'; return;
     }
     ui.details.replaceChildren();
-    const icon = document.createElement('div'); icon.className = `detail-icon ${iconOf(entry)}`; icon.setAttribute('aria-hidden', 'true'); icon.append(makeIcon(iconOf(entry)));
+    const icon = document.createElement('div'); icon.className = `detail-icon ${iconOf(entry)}`; icon.setAttribute('aria-hidden', 'true'); setEntryIcon(icon, entry);
     const title = document.createElement('div'); title.className = 'detail-name'; title.textContent = entry.name;
     const dl = document.createElement('dl'); dl.className = 'detail-grid';
-    const fields = [['Type', kindOf(entry)], ['Size', entry.isDirectory ? 'Folder' : formatSize(entry.size)], ['Modified', formatDate(entry.modified)], ['Path', entry.path], ['Link', entry.isSymlink ? 'Yes' : 'No']];
+    const fields = [['Type', kindOf(entry)], ['Size', entry.isDirectory ? 'Calculating…' : formatSize(entry.size)], ['Modified', formatDate(entry.modified)], ['Path', entry.path], ['Link', entry.isSymlink ? 'Yes' : 'No']];
+    let sizeValue;
     if (entry.error) fields.push(['Error', errorText(entry.error)]);
     if (state.favorites.has(entry.path)) fields.push(['Favorite', '★ Starred']);
     const viewed = state.interactions[entry.path]; if (viewed) fields.push(['Last viewed in Sorlo', formatDate(viewed)]);
     for (const [label, value] of fields) {
       const dt = document.createElement('dt'); dt.textContent = label;
       const dd = document.createElement('dd'); dd.textContent = value;
+      if (label === 'Size') sizeValue = dd;
       dl.append(dt, dd);
     }
     ui.details.append(icon, title, dl);
     void renderFilePreview(entry);
+    if (!entry.isDirectory || paneMode) return;
+
+    const rename = document.createElement('button');
+    rename.type = 'button';
+    rename.className = 'folder-details-rename';
+    rename.textContent = 'Rename';
+    const sourceFrame = state.sharedSelectionFrame;
+    rename.addEventListener('click', () => {
+      if (sourceFrame) sourceFrame.postMessage({ type: 'morrow-rename-selection', path: entry.path }, '*');
+      else openRename(entry);
+    });
+    const heading = document.createElement('h3');
+    heading.textContent = 'Contents';
+    const contents = document.createElement('div');
+    contents.className = 'folder-details-contents';
+    contents.setAttribute('aria-live', 'polite');
+    contents.textContent = 'Reading folder…';
+    ui.details.append(rename, folderIconPicker(entry, icon), heading, contents);
+
+    folderDetailsTimer = setTimeout(async () => {
+      try {
+        const result = await api.inspectFolder(entry.path);
+        if (!contents.isConnected) return;
+        const partial = result.limited || result.incomplete;
+        sizeValue.textContent = partial ? `At least ${formatSize(result.size)} (partial)` : formatSize(result.size);
+        const list = document.createElement('ul');
+        for (const child of result.children) {
+          const item = document.createElement('li');
+          item.textContent = child.isDirectory ? `${child.name} (folder)` : child.name;
+          list.append(item);
+        }
+        contents.replaceChildren();
+        if (list.childElementCount) contents.append(list);
+        if (result.contentsLimited || !list.childElementCount) {
+          const note = document.createElement('p');
+          note.textContent = result.contentsLimited ? 'Only a preview of the contents is shown.' : 'This folder is empty.';
+          contents.append(note);
+        }
+      } catch (error) {
+        if (!contents.isConnected) return;
+        sizeValue.textContent = 'Unavailable';
+        contents.textContent = errorText(error, 'Folder contents could not be read.');
+      }
+    }, 200);
   }
   function renderPreviewData(container, preview) {
     container.replaceChildren();
@@ -891,7 +1111,7 @@
   }
   async function renderFilePreview(entry) {
     const request = ++state.previewId; ui.filePreview.textContent = 'Loading local preview…';
-    try { const preview = await api.previewFile(entry.path); if (request === state.previewId && state.selectedPaths.length === 1 && state.selectedPaths[0] === entry.path) renderPreviewData(ui.filePreview, preview); }
+    try { const preview = await api.previewFile(entry.path); if (request === state.previewId) renderPreviewData(ui.filePreview, preview); }
     catch (error) { if (request === state.previewId) ui.filePreview.textContent = errorText(error, 'Preview unavailable.'); }
   }
   function summaryFromPreview(entry, preview) {
@@ -932,7 +1152,7 @@
     if (!entries.length) { ui.assistantSelection.textContent = 'Select files to see their context here.'; return; }
     for (const entry of entries.slice(0, 8)) {
       const line = document.createElement('div'); line.className = 'selected-card-line';
-      const icon = document.createElement('span'); icon.className = `selected-card-icon ${iconOf(entry)}`; icon.append(makeIcon(iconOf(entry)));
+      const icon = document.createElement('span'); icon.className = `selected-card-icon ${iconOf(entry)}`; if (entry.isDirectory) icon.dataset.folderPath = entry.path; setEntryIcon(icon, entry);
       const body = document.createElement('div'); body.className = 'selected-card-text';
       const name = document.createElement('span'); name.className = 'selected-card-name'; name.textContent = entry.name;
       const meta = document.createElement('div'); meta.className = 'selected-card-meta'; meta.textContent = `${kindOf(entry)}${entry.isDirectory ? '' : ` · ${formatSize(entry.size)}`}`;
@@ -948,10 +1168,16 @@
     renderSharedSelection(selected);
   }
   function renderSharedSelection(selected) {
+    const files = selected.filter(entry => !entry.isDirectory).length;
+    const folders = selected.length - files;
+    $('widget-selection').textContent = `${files.toLocaleString()} ${files === 1 ? 'file' : 'files'} selected${folders ? ` · ${folders.toLocaleString()} ${folders === 1 ? 'folder' : 'folders'}` : ''}`;
+    clearTimeout(folderDetailsTimer);
+    state.previewId++;
     chat?.selection(selected);
     showAssistantSelection(selected);
     updateAssistantEditor(selected);
     if (selected.length <= 1) { showDetails(selected[0] || null); return; }
+    ui.filePreview.textContent = 'Select one item to preview it inside Sorlo.';
     ui.details.replaceChildren();
     const title = document.createElement('div'); title.className = 'multi-selection-title'; title.textContent = `${selected.length} items selected`;
     const size = selected.reduce((total, entry) => total + (Number(entry.size) || 0), 0);
@@ -970,6 +1196,12 @@
       else tab.removeAttribute('aria-current');
     }
   }
+  function revealDetails() {
+    ui.workspace.classList.remove('details-hidden');
+    ui.toggleDetails.setAttribute('aria-expanded', 'true');
+    syncAssistantRail();
+    showPane('details');
+  }
   function selectIndex(index, focus = false, options = {}) {
     if (index < 0 || index >= state.visible.length) return;
     const entry = state.visible[index];
@@ -987,12 +1219,15 @@
     }
     state.activeIndex = index;
     state.selectedPath = entry.path;
+    if (focus) ui.viewport.focus();
     updateSelectionDetails(); saveActiveTab();
+    if (focus && entry.isDirectory && state.selectedPaths.length === 1 && state.selectedPaths[0] === entry.path && !paneMode) {
+      revealDetails();
+    }
     const metrics = layoutMetrics();
     const top = (metrics.treeOffset || 0) + Math.floor(index / metrics.columns) * metrics.rowHeight, bottom = top + metrics.rowHeight;
     if (top < ui.viewport.scrollTop) ui.viewport.scrollTop = top;
     else if (bottom > ui.viewport.scrollTop + ui.viewport.clientHeight) ui.viewport.scrollTop = bottom - ui.viewport.clientHeight;
-    if (focus) ui.viewport.focus();
     scheduleRender();
   }
   async function activate(entry) {
@@ -1304,6 +1539,10 @@
     } catch (error) { state.error = errorText(error); updateStatus(); ui.path.select(); }
   }
   function renderPlaces(places) {
+    const storage = places.find(place => place.group === 'Storage' && place.storage?.total > 0)?.storage;
+    $('widget-storage').textContent = storage
+      ? `${formatStorage(storage.free)} free of ${formatStorage(storage.total)}`
+      : 'Storage information unavailable.';
     ui.places.replaceChildren();
     let previousGroup = null;
     let storageList = null;
@@ -1392,7 +1631,7 @@
     removeTabInsertPreview();
   }
   function showTabInsertPreview(event, folder) {
-    const tabs = [...ui.tabs.querySelectorAll('.tab')];
+    const tabs = [...ui.tabs.querySelectorAll('.tab[data-tab-id]')];
     const pointerX = event.clientX;
     let index = tabs.findIndex(tab => pointerX < tab.getBoundingClientRect().left + tab.getBoundingClientRect().width / 2);
     if (index < 0) index = tabs.length;
@@ -1416,9 +1655,9 @@
     ui.tabs.querySelector('.tab-reorder-marker')?.remove(); state.tabDragIndex = index;
     const marker = document.createElement('div'); marker.className = 'tab-reorder-marker'; marker.setAttribute('aria-hidden', 'true');
     marker.dataset.index = String(index);
-    const dragged = [...ui.tabs.querySelectorAll('.tab')].find(tab => tab.dataset.tabId === state.draggedTabId);
+    const dragged = [...ui.tabs.querySelectorAll('.tab[data-tab-id]')].find(tab => tab.dataset.tabId === state.draggedTabId);
     marker.style.width = `${dragged?.getBoundingClientRect().width || 190}px`;
-    const siblings = [...ui.tabs.querySelectorAll('.tab')].filter(tab => tab.dataset.tabId !== state.draggedTabId);
+    const siblings = [...ui.tabs.querySelectorAll('.tab[data-tab-id]')].filter(tab => tab.dataset.tabId !== state.draggedTabId);
     ui.tabs.insertBefore(marker, siblings[index] || $('tab-drop-hint'));
   }
   function commitTabReorder() {
@@ -1461,7 +1700,7 @@
     const grabPoint = state.pointerPoint; removeDragGhost(false);
     const first = entries[0];
     const ghost = document.createElement('div'); ghost.className = 'drag-ghost following'; ghost.style.visibility = 'hidden';
-    const icon = document.createElement('span'); icon.className = `file-icon ${iconOf(first)}`; icon.append(makeIcon(iconOf(first)));
+    const icon = document.createElement('span'); icon.className = `file-icon ${iconOf(first)}`; setEntryIcon(icon, first);
     const name = document.createElement('span'); name.className = 'drag-ghost-name'; name.textContent = first.name;
     ghost.append(icon, name);
     if (entries.length > 1) { const count = document.createElement('span'); count.className = 'drag-ghost-count'; count.textContent = String(entries.length); ghost.append(count); }
@@ -1496,7 +1735,7 @@
     positionDragGhost(clientX, clientY, true);
     document.querySelectorAll('.drop-target').forEach(element => element.classList.remove('drop-target'));
     const element = document.elementFromPoint(clientX, clientY);
-    const tab = element?.closest('.tab');
+    const tab = element?.closest('.tab[data-tab-id]');
     if (tab) {
       removeTabInsertPreview(); tab.classList.add('drop-target'); scheduleTabHover(tab.dataset.tabId);
       const target = state.tabs.find(candidate => candidate.id === tab.dataset.tabId);
@@ -1915,11 +2154,11 @@
     event.preventDefault(); void moveDraggedEntries(entries, place.dataset.path);
   });
   ui.tabs.addEventListener('dragstart', (event) => {
-    const tab = event.target.closest('.tab');
+    const tab = event.target.closest('.tab[data-tab-id]');
     if (!tab || event.target.closest('.tab-close')) { event.preventDefault(); return; }
     cancelTabHover();
     state.draggedTabId = tab.dataset.tabId; state.tabDragDropped = false; state.tabDragIndex = null; state.tabDragLastPoint = null;
-    state.tabDragMetrics = [...ui.tabs.querySelectorAll('.tab')]
+    state.tabDragMetrics = [...ui.tabs.querySelectorAll('.tab[data-tab-id]')]
       .filter(candidate => candidate !== tab)
       .map(candidate => { const rect = candidate.getBoundingClientRect(); return { id: candidate.dataset.tabId, midpoint: rect.left + rect.width / 2 }; });
     event.dataTransfer.effectAllowed = 'move';
@@ -1932,7 +2171,7 @@
     requestAnimationFrame(() => tab.classList.add('tab-dragging'));
   });
   ui.tabs.addEventListener('dragend', (event) => {
-    if (!event.target.closest('.tab') || !state.draggedTabId) return;
+    if (!event.target.closest('.tab[data-tab-id]') || !state.draggedTabId) return;
     if (paneMode) window.parent.postMessage({ type: 'morrow-dock-drag-end', paneId }, '*');
     hideDockZones();
     finishTabDrag();
@@ -1955,7 +2194,7 @@
     if (state.draggedTabId) {
       event.preventDefault(); event.dataTransfer.dropEffect = 'move'; showTabReorderPreview(event.clientX); return;
     }
-    const targetTab = event.target.closest('.tab');
+    const targetTab = event.target.closest('.tab[data-tab-id]');
     if (targetTab && state.dragEntries.length) {
       event.preventDefault(); event.dataTransfer.dropEffect = 'move';
       document.querySelectorAll('.drop-target').forEach(element => element.classList.remove('drop-target'));
@@ -1993,7 +2232,7 @@
       commitTabReorder();
       state.tabDragDropped = true; return;
     }
-    const targetTab = event.target.closest('.tab');
+    const targetTab = event.target.closest('.tab[data-tab-id]');
     const entries = draggedEntries(event);
     if (targetTab && entries.length) {
       const targetId = targetTab.dataset.tabId;
@@ -2014,6 +2253,12 @@
   });
   window.addEventListener('message', event => {
     const message = event.data;
+    if (paneMode && event.source === window.parent && message?.type === 'morrow-rename-selection') {
+      if (state.selectedPaths.length !== 1 || state.selectedPaths[0] !== message.path) return;
+      ui.viewport.focus();
+      openRename(state.entries.find(entry => entry.path === message.path));
+      return;
+    }
     if (paneMode && event.source === window.parent && message?.type === 'morrow-ask-reveal' && typeof message.file === 'string') {
       revealChatSource(message.file); return;
     }
@@ -2039,9 +2284,10 @@
       state.sharedSelectionFrame = event.source;
       state.sharedSearchFolder = typeof event.data.folder === 'string' ? event.data.folder : null;
       renderSharedSelection(entries);
-      if (event.data.type === 'morrow-show-details') { ui.workspace.classList.remove('details-hidden'); ui.toggleDetails.setAttribute('aria-expanded', 'true'); syncAssistantRail(); showPane('details'); }
+      if (event.data.type === 'morrow-show-details' || (entries.length === 1 && entries[0].isDirectory)) revealDetails();
       return;
     }
+    if (trustedFrame && event.data?.type === 'morrow-show-display') { setDisplayOpen(true, true); return; }
     if (trustedFrame && event.data?.type === 'morrow-toggle-details') { ui.toggleDetails.click(); return; }
     if (trustedFrame && event.data?.type === 'morrow-dock-drag-start') { ui.dockOverlay.classList.add('visible'); return; }
     if (trustedFrame && event.data?.type === 'morrow-dock-drag-end') { hideDockZones(); return; }
@@ -2290,10 +2536,56 @@
     if (mod && event.shiftKey && event.key.toLowerCase() === 't') { event.preventDefault(); reopenTab(); }
     if (mod && event.shiftKey && event.key.toLowerCase() === 'd') { event.preventDefault(); duplicateTab(); }
     if (mod && event.shiftKey && event.key.toLowerCase() === 'f') { event.preventDefault(); openNavigation('tabs'); }
-    if (mod && !event.shiftKey && event.key.toLowerCase() === 'w') { event.preventDefault(); closeTab(state.activeTabId); }
+    if (mod && !event.shiftKey && event.key.toLowerCase() === 'w') {
+      event.preventDefault();
+      if (!$('display-panel').hidden) setDisplayOpen(false, true);
+      else closeTab(state.activeTabId);
+    }
     if ((!isMac && event.altKey && event.key === 'ArrowLeft') || (isMac && event.metaKey && event.key === '[')) { event.preventDefault(); ui.back.click(); }
     if ((!isMac && event.altKey && event.key === 'ArrowRight') || (isMac && event.metaKey && event.key === ']')) { event.preventDefault(); ui.forward.click(); }
     if ((!isMac && event.altKey && event.key === 'ArrowUp') || (isMac && event.metaKey && event.key === 'ArrowUp')) { event.preventDefault(); ui.up.click(); }
+  });
+  function setDisplayOpen(open, focus = false) {
+    if (paneMode) {
+      if (open) window.parent.postMessage({ type: 'morrow-show-display' }, '*');
+      return;
+    }
+    $('display-panel').hidden = !open;
+    $('command-display').setAttribute('aria-expanded', String(open));
+    renderTabs();
+    scheduleRender();
+    if (focus) (open ? themeSelect : $('command-display')).focus();
+  }
+
+  $('command-display').addEventListener('click', () => setDisplayOpen($('display-panel').hidden, true));
+  $('close-display').addEventListener('click', () => setDisplayOpen(false, true));
+  $('display-panel').addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      setDisplayOpen(false, true);
+    }
+  });
+  bindAppearanceSelect($('font-size-select'), 'sorlo.font-size', 'default', value => {
+    document.documentElement.dataset.fontSize = value;
+    scheduleRender();
+  });
+  bindAppearanceSelect($('background-select'), 'sorlo.background', 'theme', value => {
+    document.documentElement.dataset.fileBackground = value;
+  });
+  bindAppearanceToggle($('storage-meters-setting'), 'storage-meters');
+  bindAppearanceToggle($('item-count-setting'), 'item-count');
+  bindAppearanceToggle($('status-bar-setting'), 'status-bar');
+  bindAppearanceToggle($('storage-widget-setting'), 'storage-widget', false);
+  bindAppearanceToggle($('recent-widget-setting'), 'recent-widget', false);
+  bindAppearanceToggle($('selection-widget-setting'), 'selection-widget', false);
+  renderRecentWidget();
+
+  window.addEventListener('storage', event => {
+    if (event.key?.startsWith(folderIconPrefix)) scheduleRender();
+    if (event.key === 'morrow.recentFolders') {
+      readRecentFolders(event.newValue);
+      renderRecentWidget();
+    }
   });
   window.addEventListener('resize', () => { closeContextMenu(); scheduleRender(); });
   window.addEventListener('blur', () => {

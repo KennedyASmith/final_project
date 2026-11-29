@@ -46,6 +46,13 @@ export interface FilemeadowAPI {
   importFavorites(paths: string[]): Promise<string[]>;
   completeDirectories(pathPrefix: string): Promise<string[]>;
   listChildren(path: string, query: string): Promise<FileEntry[]>;
+  inspectFolder(path: string): Promise<{
+    size: number;
+    children: Array<{ name: string; isDirectory: boolean }>;
+    contentsLimited: boolean;
+    limited: boolean;
+    incomplete: boolean;
+  }>;
   previewFile(path: string): Promise<PreviewResult>;
   searchFileContents(paths: string[], query: string): Promise<Array<{ path: string; snippet: string }>>;
   analyzeStorage(path: string): Promise<{ files: Array<{ path: string; name: string; size: number; modified: number }>; inspected: number; denied: number; limited: boolean; totalBytes: number }>;

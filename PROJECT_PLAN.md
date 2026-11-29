@@ -41,6 +41,10 @@ Plan for explicit Windows and macOS adapters where native semantics differ. On W
 
 ## AI boundaries
 
+The folder inspector prototype shows the logical size of regular files under the selected folder, previews up to 30 immediate children, and reuses the Rename dialog. The size is marked partial when the scan reaches its work limit or encounters an unreadable entry. Traversal skips symbolic links. No phase gate advances.
+
+For AI discovery, the folder inspector should offer an opt-in summary, category, and importance estimate with evidence and a short reason. For a selected file in Downloads, it should suggest an existing destination among user-approved folders and display the path and rationale. The suggestion itself leaves the file in place. The allowed inputs and processing location still need to be decided before implementation.
+
 1. Index only folders the user explicitly selects; show indexed scope and controls to pause, remove, or rebuild the index.
 2. Label local versus cloud processing and request consent before sending file content to a provider.
 3. Ground answers in file paths and excerpts; show uncertainty when evidence is weak.

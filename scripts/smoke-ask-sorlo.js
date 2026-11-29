@@ -34,6 +34,15 @@ async function smoke() {
     await win.loadFile(path.resolve(__dirname, '../app/index.html'), { query: { path: fixture } });
     const run = code => win.webContents.executeJavaScript(code);
     await waitFor(() => run("document.getElementById('folder-title')?.textContent === 'files' && Boolean(window.askSorlo)"), 'The file manager did not load the fixture.');
+    const appearance = await run(`(() => {
+      document.getElementById('command-display').click();
+      const select = document.getElementById('theme-select');
+      select.value = 'cloud';
+      select.dispatchEvent(new Event('change'));
+      document.getElementById('close-display').click();
+      return { theme: document.documentElement.dataset.theme, saved: localStorage.getItem('sorlo.theme') };
+    })()`);
+    assert.deepEqual(appearance, { theme: 'cloud', saved: 'cloud' });
 
     if (process.platform === 'darwin') {
       const helper = path.resolve(__dirname, '../build/ask-sorlo-apple-text');
@@ -67,6 +76,7 @@ async function smoke() {
     await run("document.getElementById('ask-use-reviewed').click(); document.getElementById('ask-question').value = 'Explain hypothesis testing'; document.getElementById('ask-form').requestSubmit()");
     await waitFor(() => run("document.querySelectorAll('#ask-log .ask-answer').length === 2"), 'The follow-up did not answer.');
     assert.match(await run("document.querySelector('#ask-log .ask-citation').textContent"), /hypothesis testing/i);
+    assert.equal(await run("document.documentElement.dataset.theme"), 'cloud');
     await run("document.getElementById('ask-save').click(); document.getElementById('ask-new').click()");
     assert.match(await run("document.getElementById('ask-history').textContent"), /Saved/);
     assert.equal(await run("window.askSorlo.settings().then(settings => settings.permission)"), null);
@@ -75,6 +85,15 @@ async function smoke() {
     await waitFor(() => run("Boolean(document.querySelector('#ask-log [title=\"The source file no longer exists.\"]'))"), 'The saved answer did not mark a missing source.');
     assert.match(await run("document.getElementById('ask-log').innerText"), /hypothesis testing/i);
     assert.equal(await fs.readFile(path.join(fixture, 'homework.txt'), 'utf8'), 'Reject the null hypothesis at the 5% significance level.');
+    const nested = path.join(fixture, 'Nested');
+    await fs.mkdir(nested);
+    await fs.writeFile(path.join(nested, 'example.txt'), 'Example');
+    await run("document.getElementById('refresh').click()");
+    await waitFor(() => run("[...document.querySelectorAll('.file-row')].some(row => row.querySelector('.file-name-text')?.textContent === 'Nested')"), 'The explorer did not show the new folder.');
+    await run("[...document.querySelectorAll('.file-row')].find(row => row.querySelector('.file-name-text')?.textContent === 'Nested').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
+    await waitFor(() => run("document.getElementById('folder-title')?.textContent === 'Nested' && [...document.querySelectorAll('.file-name-text')].some(name => name.textContent === 'example.txt')"), 'The explorer did not open the nested folder.');
+    await run("document.getElementById('back').click()");
+    await waitFor(() => run("document.getElementById('folder-title')?.textContent === 'files'"), 'Back did not return to the original folder.');
     console.log('AskSorlo smoke passed on ' + process.platform + '.');
   } finally {
     for (const window of BrowserWindow.getAllWindows()) window.destroy();

@@ -38,7 +38,13 @@
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0 1 5M20 4v7h-7"/></symbol>
   </svg>
   <div class="app-shell">
-    <aside class="sidebar" aria-label="Places"><div class="brand"><img class="brand-mark" src="assets/sorlo-mark.svg" alt="" aria-hidden="true"><span>Sorlo</span></div><button id="toggle-sidebar" class="sidebar-toggle" type="button" aria-label="Collapse locations sidebar" aria-expanded="true" aria-controls="places" title="Collapse locations sidebar">‹</button><nav id="places" aria-label="Locations"></nav><p class="sidebar-foot">Explorer prototype</p></aside>
+    <aside class="sidebar" aria-label="Places"><div class="brand"><img class="brand-mark" src="assets/sorlo-mark.svg" alt="" aria-hidden="true"><span>Sorlo</span></div><button id="toggle-sidebar" class="sidebar-toggle" type="button" aria-label="Collapse locations sidebar" aria-expanded="true" aria-controls="places" title="Collapse locations sidebar">‹</button><nav id="places" aria-label="Locations"></nav>
+      <div class="sidebar-widgets" aria-label="Widgets">
+        <section class="sidebar-widget storage-widget"><h2>Storage space</h2><div id="widget-storage">Storage information unavailable.</div></section>
+        <section class="sidebar-widget recent-widget"><h2>Recent folders</h2><div id="widget-recent">No recent folders.</div></section>
+        <section class="sidebar-widget selection-widget"><h2>Selection</h2><span id="widget-selection">0 files selected</span></section>
+      </div>
+    </aside>
     <main class="main">
       <div class="tab-bar"><div id="tabs" class="tabs" role="tablist" aria-label="Folders"><div id="tab-drop-hint" class="tab-drop-hint" aria-hidden="true">Drop a folder to open a new tab</div></div><div class="tab-tools"><button id="duplicate-tab" type="button" title="Duplicate current tab" aria-label="Duplicate current tab">⊞</button><button id="search-tabs" type="button" title="Search tabs" aria-label="Search tabs">⌕</button><button id="reopen-tab" type="button" title="Reopen closed tab" aria-label="Reopen closed tab" disabled>↶</button></div></div>
       <div class="toolbar">
@@ -52,8 +58,56 @@
         <div class="command-separator" aria-hidden="true"></div>
         <div class="command-group"><button id="command-copy" type="button" title="Copy selected items" disabled><svg aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button><button id="command-paste" type="button" title="Paste into this folder" disabled><span class="command-paste-icon" aria-hidden="true">↳</span><span>Paste</span></button><button id="command-rename" type="button" title="Rename selected item" disabled><svg aria-hidden="true"><use href="#i-rename"/></svg><span>Rename</span></button></div>
         <div class="command-spacer"></div>
-        <div class="command-group command-view"><button id="command-sort" type="button" aria-haspopup="menu" aria-expanded="false" title="Sort files"><svg aria-hidden="true"><use href="#i-sort"/></svg><span>Sort</span><b aria-hidden="true">⌄</b></button><button id="command-layout" type="button" aria-haspopup="menu" aria-expanded="false" title="Choose layout"><svg aria-hidden="true"><use href="#i-layout"/></svg><span>View</span><b aria-hidden="true">⌄</b></button><button id="toggle-split" type="button" aria-pressed="false" title="Open split view">▯<span class="sr-only">Split view</span></button><button id="command-refresh" type="button" title="Refresh folder"><svg aria-hidden="true"><use href="#i-refresh"/></svg><span class="sr-only">Refresh</span></button><button id="command-details" type="button" title="Show or hide details pane">☷<span class="sr-only">Details pane</span></button></div>
+        <div class="command-group command-view"><button id="command-sort" type="button" aria-haspopup="menu" aria-expanded="false" title="Sort files"><svg aria-hidden="true"><use href="#i-sort"/></svg><span>Sort</span><b aria-hidden="true">⌄</b></button><button id="command-layout" type="button" aria-haspopup="menu" aria-expanded="false" title="Choose layout"><svg aria-hidden="true"><use href="#i-layout"/></svg><span>View</span><b aria-hidden="true">⌄</b></button><button id="command-display" type="button" aria-label="Display" aria-controls="display-panel" aria-expanded="false" title="Display"><svg aria-hidden="true"><use href="#i-desktop"/></svg><span>Display</span></button><button id="toggle-split" type="button" aria-pressed="false" title="Open split view">▯<span class="sr-only">Split view</span></button><button id="command-refresh" type="button" title="Refresh folder"><svg aria-hidden="true"><use href="#i-refresh"/></svg><span class="sr-only">Refresh</span></button><button id="command-details" type="button" title="Show or hide details pane">☷<span class="sr-only">Details pane</span></button></div>
       </div>
+      <section id="display-panel" class="display-panel" role="tabpanel" aria-labelledby="display-tab" hidden>
+        <header class="display-header"><h2>Display</h2><button id="close-display" type="button" aria-label="Close Display tab">Done</button></header>
+        <div class="display-settings">
+          <fieldset class="appearance-controls"><legend>Appearance</legend>
+            <label for="theme-select"><span id="theme-label">Theme</span><select id="theme-select" aria-labelledby="theme-label">
+              <option value="dark">Sorlo Dark</option>
+              <option value="cloud">Cloud</option>
+              <option value="parchment">Parchment</option>
+              <option value="midnight">Midnight</option>
+              <option value="evergreen">Evergreen</option>
+              <option value="plum">Plum</option>
+              <option value="coastal">Coastal</option>
+              <option value="sunset">Sunset</option>
+              <option value="ink">Ink</option>
+              <option value="system">Match System</option>
+            </select></label>
+            <label for="font-select"><span id="font-label">Font</span><select id="font-select" aria-labelledby="font-label" title="Font">
+              <option value="default">Sorlo Default</option>
+              <option value="system">System</option>
+              <option value="arial">Arial</option>
+              <option value="verdana">Verdana</option>
+              <option value="georgia">Georgia</option>
+              <option value="monospace">Monospace</option>
+            </select></label>
+            <label for="contrast-select"><span id="contrast-label">Contrast</span><select id="contrast-select" aria-labelledby="contrast-label" title="Contrast">
+              <option value="standard">Standard</option>
+              <option value="high">High Contrast</option>
+            </select></label>
+            <label for="font-size-select">Font Size<select id="font-size-select" aria-label="Font Size">
+              <option value="default">Default</option><option value="large">Large</option><option value="extra-large">Extra Large</option>
+            </select></label>
+          </fieldset>
+          <fieldset class="appearance-controls"><legend>Background</legend>
+            <label for="background-select">File area<select id="background-select" aria-label="File area">
+              <option value="theme">Theme default</option><option value="paper">Paper</option><option value="sand">Sand</option>
+              <option value="mist">Mist</option><option value="animated">Animated gradient</option><option value="slate">Slate</option><option value="black">Black</option>
+            </select></label>
+          </fieldset>
+          <fieldset class="display-widgets"><legend>Widgets</legend>
+            <label><input id="storage-meters-setting" type="checkbox" checked> Storage meters</label>
+            <label><input id="item-count-setting" type="checkbox" checked> Item count</label>
+            <label><input id="status-bar-setting" type="checkbox" checked> Status bar</label>
+            <label><input id="storage-widget-setting" type="checkbox"> Storage space</label>
+            <label><input id="recent-widget-setting" type="checkbox"> Recent folders</label>
+            <label><input id="selection-widget-setting" type="checkbox"> Selection count</label>
+          </fieldset>
+        </div>
+      </section>
       <div class="workspace"><section id="primary-browser" class="browser" aria-labelledby="folder-title">
         <header class="location-header"><div class="location-title"><h1 id="folder-title">Files</h1><span id="folder-subtitle">Choose a location</span></div><div class="view-actions"><button id="review-storage" type="button" title="Review large and older files" hidden>◴ <span>Review unused files</span></button><button id="refresh" type="button" title="Refresh folder">↻ <span>Refresh</span></button><button id="toggle-details" type="button" aria-controls="details" aria-expanded="true" title="Show or hide file details">☷ <span>Details</span></button></div></header>
         <div class="table-head" role="group" aria-label="Sort files"><button type="button" data-sort="name">Name <span class="sort-mark" aria-hidden="true"></span></button><button type="button" data-sort="modified">Modified <span class="sort-mark" aria-hidden="true"></span></button><button type="button" data-sort="kind">Kind <span class="sort-mark" aria-hidden="true"></span></button><button type="button" data-sort="size">Size <span class="sort-mark" aria-hidden="true"></span></button></div>
