@@ -88,6 +88,59 @@ async function getPlaces() {
   return { home, places, platform: process.platform, separator: path.sep };
 }
 
+async function inspectFolder(input) {
+  if (!validPath(input)) throw new Error('Invalid folder path.');
+  const root = expandPath(input);
+  if (!(await fs.promises.lstat(root)).isDirectory()) {
+    throw Object.assign(new Error('This path is not a folder.'), { code: 'ENOTDIR' });
+  }
+  const canonicalRoot = await fs.promises.realpath(root);
+  const children = [];
+  const pending = [canonicalRoot];
+  const deadline = Date.now() + 3000;
+  let size = 0;
+  let visited = 0;
+  let incomplete = false;
+  let limited = false;
+  let contentsLimited = false;
+
+  while (pending.length && !limited) {
+    const directory = pending.pop();
+    try {
+      if (await fs.promises.realpath(directory) !== directory) {
+        incomplete = true;
+        continue;
+      }
+      const handle = await fs.promises.opendir(directory);
+      for await (const item of handle) {
+        if (++visited > 10000 || Date.now() >= deadline) {
+          limited = true;
+          if (directory === canonicalRoot) contentsLimited = true;
+          break;
+        }
+        if (directory === canonicalRoot) {
+          if (children.length < 30) {
+            children.push({ name: item.name, isDirectory: item.isDirectory() });
+          } else contentsLimited = true;
+        }
+        const location = path.join(directory, item.name);
+        try {
+          const stat = await fs.promises.lstat(location);
+          if (stat.isDirectory()) pending.push(location);
+          else if (stat.isFile()) size += stat.size;
+        } catch {
+          incomplete = true;
+        }
+      }
+    } catch (error) {
+      if (directory === canonicalRoot) throw error;
+      incomplete = true;
+    }
+  }
+  children.sort((a, b) => Number(b.isDirectory) - Number(a.isDirectory) || a.name.localeCompare(b.name));
+  return { size, children, contentsLimited, limited, incomplete };
+}
+
 async function getStorageInfo(location) {
   try {
     const stats = await fs.promises.statfs(location);
@@ -326,4 +379,4 @@ async function createFolder(parentInput, name) {
   }
 }
 
-module.exports = { describeError, validPath, expandPath, completeDirectories, listChildren, getPlaces, getDrives, statEntry, isPathInside, moveItem, moveItems, copyItems, renameItem, createFolder };
+module.exports = { describeError, validPath, expandPath, completeDirectories, listChildren, inspectFolder, getPlaces, getDrives, statEntry, isPathInside, moveItem, moveItems, copyItems, renameItem, createFolder };

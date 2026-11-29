@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('filemeadow', {
   getDrives: () => ipcRenderer.invoke('fm:drives'),
   completeDirectories: location => ipcRenderer.invoke('fm:complete-directories', location),
   listChildren: (location, query) => ipcRenderer.invoke('fm:list-children', location, query),
+  inspectFolder: location => ipcRenderer.invoke('fm:inspect-folder', location),
   systemIcon: (location, size) => ipcRenderer.invoke('fm:system-icon', location, size),
   imageThumbnail: (location, size) => ipcRenderer.invoke('fm:image-thumbnail', location, size),
   videoThumbnail: (location, size) => ipcRenderer.invoke('fm:video-thumbnail', location, size),

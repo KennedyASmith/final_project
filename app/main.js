@@ -3,7 +3,7 @@
 const { app, BrowserWindow, ipcMain, shell, nativeTheme, clipboard, nativeImage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { describeError, validPath, expandPath, completeDirectories, listChildren, getPlaces, getDrives, statEntry, moveItem, moveItems, copyItems, renameItem, createFolder } = require('./file-service');
+const { describeError, validPath, expandPath, completeDirectories, listChildren, inspectFolder, getPlaces, getDrives, statEntry, moveItem, moveItems, copyItems, renameItem, createFolder } = require('./file-service');
 
 const scans = new Map();
 const watchers = new Map();
@@ -116,6 +116,10 @@ app.whenReady().then(() => {
   ipcMain.handle('fm:list-children', async (_event, value, query) => {
     if (!validPath(value) || typeof query !== 'string') return [];
     try { return await listChildren(value, query); }
+    catch (error) { throw new Error(describeError(error)); }
+  });
+  ipcMain.handle('fm:inspect-folder', async (_event, location) => {
+    try { return await inspectFolder(location); }
     catch (error) { throw new Error(describeError(error)); }
   });
   ipcMain.handle('fm:system-icon', async (_event, value, requestedSize) => {
