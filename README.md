@@ -15,6 +15,16 @@ The app opens at the current user's home folder. Use the sidebar or path field t
 
 `Ctrl+G` on Windows or `Cmd+Shift+G` on macOS opens GoTo, with recent folders, common places, open tabs, and bounded directory-prefix completion. The tab-strip controls duplicate, search, and reopen tabs; `Ctrl/Cmd+Shift+D`, `Ctrl/Cmd+Shift+F`, and `Ctrl/Cmd+Shift+T` are their shortcuts. `Ctrl/Cmd+W` closes the active tab. Right-click blank file-canvas space for current-folder Copy Path, Refresh, and GoTo. These shortcuts and interactions have been smoke-tested on Windows only.
 
+## AskSorlo chat
+
+Open **Chat** in the right pane. Choose **Use current folder** or select files in the explorer and choose **Attach selection**. **Search filters & privacy** has file type, date, heading, and subfolder controls. **Review files** shows the excerpts and lets you choose which matches to use for follow-ups. Chats remain in this Sorlo profile for 30 days of inactivity unless saved.
+
+- Filename and content search work without a model. To generate answers, run [Ollama in local-only mode](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features) with an installed local model and launch Sorlo with `SORLO_LOCAL_MODEL` set to its exact model tag. When the model is unavailable, AskSorlo can still show sourced excerpts.
+- Optional hosted answers use the [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create). Set `OPENAI_API_KEY` and `SORLO_HOSTED_MODEL` in the launch environment. The permission review shows the question, filenames, and excerpts before dispatch. Full filesystem paths are kept in Sorlo unless they are part of the question or excerpt itself. Use **Clear hosted permission** to revoke permission. Stopping cancels ongoing work in Sorlo; a provider may already have received a dispatched request.
+- On macOS, run `npm run build:ask-sorlo-mac` with Apple Command Line Tools installed to enable local PDF text extraction and OCR. On Windows, configure the absolute executable paths `SORLO_PDFTOTEXT`, `SORLO_PDFTOPPM`, and `SORLO_TESSERACT` for the equivalent optional helpers. AskSorlo shows missing or partial extraction under **Unchecked Files**. Search uses modified dates and also checks download dates on macOS when Spotlight supplies them.
+
+Search checks up to 300 files per request, with per-file input and extraction limits. The review reports incomplete coverage. Model answers use a bounded set of matching excerpts. Chat currently reads files and links back to them. Folder creation, copying, moving, replacing, and onboarding are deferred in this prototype.
+
 ## Implemented foundation
 
 - Read-only navigation with Back, Forward, Up, editable path, common locations, and mounted drive locations. Windows drive discovery runs a fixed, read-only `Get-PSDrive` command in a background PowerShell process; it does not pass user input to the command. The Home view loads first, then drives appear. Discovery runs again when the window regains focus or Refresh is used. macOS discovery reads `/Volumes` and remains untested.
@@ -30,6 +40,7 @@ The app opens at the current user's home folder. Use the sidebar or path field t
 - Item menus also include Rename, with `F2` support. Rename validates a single filename, rejects collisions, copies to the new name before removing the source, then reselects the renamed item after refresh. The Zip submenu can open an archive with the system default app; creating or extracting archives remains unavailable until the typed, cross-platform archive adapter is built.
 - File menus now group actions under muted section labels and open their Layout and Zip submenus on hover or click. Files offer Open With through the Windows native chooser; folders offer Open in New Window, which creates another Morrow window at that folder. macOS Open With remains unimplemented.
 - The renderer requests a cached system file-type icon through the typed preload API when Electron provides one. Supported image and video files request bounded displayed-size thumbnails instead, including a larger source for Large Icons view. Video tiles use a distinct blue film frame and play badge, even when a native thumbnail is unavailable. Morrow icons remain for folders, links, unavailable entries, and failed icon or thumbnail requests.
+- The File details pane now has local, read-only built-in previews. Raster images include bounded size/pixel checks, dimensions, and zoom controls. PDFs use a platform-generated first-page thumbnail where available. DOCX/RTF files expose bounded extracted text, and PPTX files expose bounded slide text with previous/next controls; Office previews are explicitly labeled reduced formatting. Legacy and macro-enabled Office files, active SVG, malformed packages, and unsupported or oversized content receive truthful fallback states. See [the preview handoff](docs/BUILT_IN_PREVIEW_HANDOFF.md) for exact limits and unverified areas.
 - Icon layouts use tighter card padding so thumbnails and type icons occupy more of their selectable tile while filenames, selection, and keyboard focus remain readable.
 - Right-click a file or folder for Open, Open in New Tab for folders, Show File Details, Copy Path, Reveal in File Explorer/Finder, and Add Task. The menu is keyboard accessible with Shift+F10 or the Menu key. Add Task currently opens a clearly labeled design preview and does not create automation or change files.
 - The item menu starts with a focused action search. It filters the available commands by name; Down Arrow moves into matching actions, Enter runs the first match, and Escape closes the menu.
@@ -38,12 +49,12 @@ The app opens at the current user's home folder. Use the sidebar or path field t
 - Streamed directory listing with 160-entry chunks and at most 16 concurrent metadata reads per chunk. The renderer keeps a virtual list, so it creates DOM rows only near the viewport.
 - Current-folder filename filtering, sorting, selection details, empty/error states, refresh, and file opening through the OS default association.
 - Best-effort live refresh: a watcher marks the current folder dirty and the app rescans it. Watch failures are reported. Watch notifications are not treated as a complete change log.
-- The right pane follows the Morrow assistant visual study. Its selection card uses filename and metadata only; suggested questions and composer are disabled and labeled as future work. The File details tab works now.
+- The right pane contains AskSorlo Chat, Notes & Summary, and File Details. Notes and built-in summaries remain local.
 - Electron renderer isolation (`sandbox`, `contextIsolation`, no Node integration), a small preload API, and a restrictive content security policy. No write/delete/upload IPC command exists.
 
 ## Current limits
 
-- No grid, thumbnails, content preview, subtree search, rename, copy, trash, restore, undo, or operation queue yet. Filename filtering only examines the displayed folder. Drag move currently handles up to 500 selected items and does not yet provide cancel or undo.
+- Rich preview remains incomplete: PDF page navigation/search, faithful Office layout, preview cancellation/cache, EXIF-orientation validation, and Windows/macOS parity are still open. No trash, restore, undo, or operation queue exists yet. Drag move currently handles up to 500 selected items and does not yet provide cancel or undo.
 - File watching depends on `fs.watch`; disconnected or unsupported network volumes may need manual Refresh. A robust native watcher adapter remains a later spike.
 - Windows path access is direct. macOS App Sandbox grants and persistent security-scoped bookmarks are not implemented, so Mac App Store distribution is unresolved.
 - No signed installer, macOS build, screen-reader audit, or release performance assessment. The choice of Electron for this runnable prototype does **not** settle the provisional Tauri-versus-Electron decision.

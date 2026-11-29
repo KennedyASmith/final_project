@@ -1,0 +1,345 @@
+AskSorlo chatbot design interview
+Started November 28, 2026
+
+This log records the conversation and interview as they happen. Ideas from
+Codex are proposals until the user confirms them.
+
+Conversation before the interview
+---------------------------------
+
+User
+Open Sorlo. We are going to start implementing a new concept.
+
+Codex
+Sorlo is open and running from the current Electron prototype. I’ve also reviewed the project plan and design brief, so we’re ready to implement the new concept.
+
+User
+Thank you. Now, we're going to be implementing a chat bot. Don't actually do anything, let's have a conversation. Here are the goals I want to achieve in Sorlo: primarily to answer questions about files, help it locate files, and gain information from any number of different files. How to do this without creating a LLM or agent from scratch. The goal is to have a chatbot section under the AskSorlo section on the right.
+
+Codex
+I’d build AskSorlo as a read-only chat that uses an existing language model and Sorlo’s own file search. Sorlo finds the relevant files and pulls out the passages it needs. The model uses those passages to answer in plain language, and Sorlo shows links back to the source files. You can get all three behaviors without training a model or building an autonomous agent.
+
+The distinction I’d make is between finding a file and answering from its contents:
+
+- “Where’s the November budget spreadsheet?” Sorlo searches names, paths, and metadata and returns clickable results. A model is optional here.
+- “What deadline is in this contract?” Sorlo reads the selected file and gives the model the relevant text. The answer links back to the file and, where available, the page or section.
+- “What changed across these three proposals?” Sorlo gathers evidence from each selected file. The model compares them and cites the source of each important claim. If one proposal couldn’t be read, the answer says so.
+
+For the right-hand AskSorlo pane, I’d put a compact scope control above the chat: Selected files or This folder. Selected files could appear as removable attachments in the composer. Folder search should tell you whether it’s searching filenames or looking inside files. In the answers, clicking a source should take you straight to the file in Sorlo. That’s what makes the chat feel like part of the file manager.
+
+I’d start with chat over explicitly selected files, alongside regular filename search in the pane. That gives us a small first version that can answer real questions, compare several files, and show its sources. Then we can add content search across opt-in folders, so a question like “Which document mentions the renewal date?” works even when you don’t know the filename. For large collections, Sorlo can search the collection and send only the relevant excerpts to the model. If you ask about every file in a set, it should report how many it actually reviewed.
+
+The first choice I’d discuss is whether file contents must stay on the device. A hosted model is a straightforward way to test answer quality, with explicit consent before sending excerpts. An existing local model keeps that material on the machine, with speed and answer quality depending on the hardware and model. Which matters more for your first version: keeping file contents on-device, or getting the chat experience working quickly?
+
+User
+There are a lot of questions here and some questions I have. Let's do this like an interview style. Ask me one question at a time and I will answer. Be in-depth and log everything in this chat and interview in a new text file doc in the folder.
+
+Interview
+---------
+
+Question 1 — First useful task
+What’s one real task involving your own files that you’d want AskSorlo to handle on day one? Describe it as if you were typing into the chat, and include what you’d hope it gives back. You can use made-up filenames.
+
+User
+Find all the files related to my Stats Class that I started taking this semester. So, starting from September 2026.
+
+Question 2 — What counts as a match
+What should count as a match for your Stats class? For example, should AskSorlo include a file named “Homework 3.pdf” if it finds the course code inside, or “Week 4 Notes.docx” if the only clue is that it’s in your Stats folder?
+
+User
+In my file, there are many files that might be named something similar. For my stats class, there are slideshows that are called class\_# with the class date. There are homework pdfs that are LaTex called something like homework\_#. I don't have a Stats folder and I want to make one. Also, the time frame of September 2026 til now.
+
+Question 3 — A reliable clue
+What’s one clue AskSorlo could use to tell your Stats homework and slides apart from similarly named files for another class? It could be a course code, an instructor’s name, or one file you already know belongs to Stats.
+
+User
+Check the content inside and see if it discusses topics in statistics. If unsure, you can prompt the user to classify with a preview, but preferably not too often.
+
+Question 4 — Reviewing uncertain matches
+If AskSorlo finds 20 clear matches and five files that might belong to the class, when would you want to review those five? Should they appear in one optional review list with previews, or should AskSorlo ask you to review them only when you’re ready to create the Stats folder and put files in it?
+
+User
+Let's have a separate review list with all of the maybes. Maybes at top and the certains lower. Denote which is which maybe with a color dot or something? Don't denote them as "clear" or "maybe".
+
+Question 5 — Where to search
+When you ask AskSorlo to find all your Stats files, where would you expect it to look by default? For example, should it search the folder you’re viewing and its subfolders, or search across a set of folders you’ve chosen ahead of time, such as Downloads, Documents, and Desktop?
+
+User
+I think that should be personalized to each person. For me, it's going to be in the Downloads folder, but for others it might be somewhere else. When someone first signs up for Sorlo, you can have a questionaire to get to understand the user's tendencies to have a better grasp regarding this. Start by narrowing down file types and date ranges
+
+Question 6 — Which date counts
+Suppose a slideshow in Downloads was originally created in August 2026, but you downloaded it in September and its title slide says “September 15, 2026.” For your semester search, which date should AskSorlo use first to decide whether the file belongs in the results?
+
+User
+Downloaded or last modified date. Not when something is created, but when the user interacted with it.
+
+Question 7 — Organizing the results
+Once you’ve reviewed the matches and asked AskSorlo to create a Stats folder, what should it offer to do with the approved files? Should it copy them and keep the originals in Downloads, propose moving them, or let you choose each time?
+
+User
+You should ask the user to clarify this.
+
+Interview note
+AskSorlo should ask the user whether to copy or move the files instead of inferring that choice.
+
+Question 8 — Asking about the files
+After AskSorlo finds your Stats files, what’s one question you’d ask it that would require reading more than one of them? For example, “Which topics show up in both the lecture slides and the homework?”
+
+User
+Find which files address hypothesis testing. To do this, you might need to look through the files and find anything that might have "hypothesis testing" as a header/
+
+Question 9 — Finding a topic without the exact words
+Should AskSorlo also return a homework PDF that asks students to “reject the null hypothesis at the 5% significance level” if the words “hypothesis testing” never appear in the document?
+
+User
+Why don't you also create a maybe and a certain list that you can have the user overview. Also, the user should specify, like I did on whether the text is anywhere in the files or there as a header.
+
+Interview note
+Topic searches should let the user specify whether to look in headings or anywhere in the file. The review should distinguish stronger and weaker matches, following the earlier preference to avoid the literal labels “clear” and “maybe” in the interface.
+
+Question 10 — Evidence in each result
+What would you want to see next to each file so you can verify why it matched without opening it? For example, would “Slide 12 · Hypothesis Testing” be enough, or would you want a short excerpt from that slide too?
+
+User
+Have a short excerpt highlighting the key phrase, just with enough context.
+
+Question 11 — Answering across files
+If you follow up with “How did we do hypothesis testing in class?”, would you want AskSorlo to give one combined explanation with links to the supporting slides and homework, or walk you through what each file says?
+
+User
+One combined explanation with links to the supporting files would be good, unless the user specifies a file-by-file breakdown/
+
+Question 12 — Where the model reads the excerpts
+When AskSorlo turns excerpts from your slides and homework into a combined answer, should those excerpts always stay on your device, or should users be able to opt in to sending the relevant excerpts to a hosted model after seeing what will be shared?
+
+User
+Can you elaborate on this question? What do you mean when you say hosted model or a local model
+
+Codex
+The difference is where the AI reads the excerpts and writes the answer.
+
+- Local model: Sorlo runs a prebuilt AI model on your computer. It can read excerpts from your hypothesis-testing slides and homework and write an answer on the device. Once the model is installed, this can work offline. Speed and model choice depend on the computer.
+- Hosted model: Sorlo sends your question and the relevant excerpts over the internet to an AI provider's servers. The provider's model writes the answer and sends it back. This can give you access to larger models without needing a powerful computer. The provider receives the excerpts you choose to share.
+
+Sorlo can find the files and pull the excerpts locally in either setup. Neither option requires training a model.
+
+Question 12 — Restated
+Should AskSorlo keep excerpts on the device in all cases, or offer a hosted option that users can choose after seeing what would be shared?
+
+User
+Is it possible to use both interchangably? For simple tasks use the local model, but if a hosted model is necessary ask the user for permission and display which files would be opted into the hosted model.
+
+Codex
+Yes. AskSorlo can search files on-device and use the local model by default. If it recommends a hosted model for a specific request, it can explain why and show the provider, the question, the affected files, and the excerpts it proposes to send. It sends that material only after the user approves. If the user declines, AskSorlo can continue locally with the evidence it has and say where its answer is limited.
+
+Question 13 — When to offer hosted processing
+If AskSorlo finds 30 files about hypothesis testing, should it offer a hosted model right away because the request is large, or try locally first and offer hosted processing only if the local answer would be incomplete?
+
+User
+Always try locally if possible, unless the runtime is too long. I would say anything taking longer than a minute can ask the user for permission.
+
+Interview note
+Prefer local processing when possible. A runtime longer than one minute can trigger an offer to switch to hosted processing, subject to permission.
+
+Question 14 — When to show the offer
+If AskSorlo estimates that a local answer will take two minutes, should it offer the hosted option as soon as it has that estimate, or start working locally and show the offer only after a minute has actually passed?
+
+User
+One question before answering question 14. What agent/LLM is AskSorlo using locally?
+Question 14 answer: AskSorlo should offer the hosted option at the one minute mark as a pop-up and an option to get the answer faster. If using the hosted option, would it still be on Sorlo or would it be taken off Sorlo? How would that work?
+
+Codex
+The current AskSorlo prototype uses ordinary code to summarize bounded local previews. It has no local LLM or agent, and the project has yet to choose a model. The planned chat can use an existing local LLM while Sorlo handles file search and access.
+
+The hosted option would stay in the same AskSorlo conversation. After one minute of local processing, an in-app popup would offer to try a hosted model. Before sending anything, Sorlo would show the provider, the question, and the proposed excerpts grouped by file. If the user approves, Sorlo sends that material to the provider and displays the answer in the same pane with links to the local source files. Hosted processing may be faster.
+
+Question 15 — Local work while the popup is open
+Should AskSorlo keep working locally while the popup is open, so it can show the local answer if it finishes before you decide?
+
+User
+Responding to whether the hosted option stays in Sorlo: Hmmmm, when the user is answering the questions to set up Sorlo, you should ask them if they allow permission for the hosted option to access all files. If so, feel free to go back and forth between the local and hosted option. Otherwise, ask each session before going to the hosted file.
+Now answering question 15: Yes. Keep working locally until the user makes a decision. If the local model comes to an answer before a decision is made display that. Also, for any answer done locally, have an option at the end to redo it in the hosted option.
+
+Interview note
+Ask during setup whether the user wants to grant standing permission for hosted processing. With standing permission, AskSorlo can choose between local and hosted processing. Otherwise, ask before the first use of hosted processing in each session. The intended scope of “all files” and the meaning of “session” are open. Keep processing locally while the popup is open and show the local answer if it finishes first. Offer “Redo with hosted model” after each local answer.
+
+Question 16 — What standing permission covers
+Suppose a user has chosen Downloads for AskSorlo searches and enables standing permission for hosted processing. If they later attach a file from Documents, should the existing hosted permission cover it, or should AskSorlo ask for separate permission to send excerpts from that file?
+
+User
+The existing permission should cover that attachment, but maybe have a warning popup reminding the user that this is happening and give an option to stop. The warning should be brief and small. The option to stop should always remain there though/
+
+Interview note
+Standing hosted permission covers a file explicitly attached from outside the selected search folders. Show a small, brief notice that hosted processing is happening, with a Stop control that stays available while the request is active.
+
+Question 17 — When session permission expires
+For someone who skips standing permission, when should the permission to use a hosted model expire? If they approve it in one AskSorlo chat and then open a new chat without closing Sorlo, should the new chat ask again?
+
+User
+When that session ends all permissions that exist in that chat session should expire, so the chat should ask again. For each permission though, give them two options: Allow for the conversation or allow always.
+
+Interview note
+Offer “Allow for the conversation” and “Allow always” at each permission prompt. Conversation-only grants expire when the session ends. A new conversation asks again unless the user chose standing permission.
+
+Question 18 — Chat history
+When you reopen Sorlo the next day, should AskSorlo let you return to your Stats conversation with its answers and source links, or should chats disappear when you close the app?
+
+User
+Save chat history for 30 days unless explicitly saved and that should also be an option.
+
+Interview note
+Keep chat history for 30 days by default. Offer an explicit Save option to keep a conversation beyond the automatic expiry.
+
+Question 19 — What chat history keeps
+If a Stats slide deck is later deleted or becomes unavailable, should the old chat still show the highlighted excerpt it originally found, or should that excerpt disappear when Sorlo can no longer read the source?
+
+User
+Yes have "Source unavailable" notice and if they hover over that, let there be a tooltip that says the source file no longer exists.
+
+Interview note
+Keep the excerpt in chat history. If its source file no longer exists, show “Source unavailable” with a tooltip that reads “The source file no longer exists.”
+
+Question 20 — What follow-up questions search
+After AskSorlo finds your Stats files, you ask, “Which files cover hypothesis testing?” Should that follow-up search only the Stats results already in the chat, or search Downloads again for any files the first pass might have missed?
+
+User
+Search only in the files that are already in consideration unless user explicitly states search all the files again.
+
+Interview note
+Follow-ups use the file set already under consideration. Broaden the search only when the user explicitly asks to search all files again.
+
+Question 21 — Showing what couldn’t be searched
+If AskSorlo searches for hypothesis testing and can read 27 of 30 files, but three scanned PDFs have no searchable text, how prominently should it show that gap? Would you prefer a short “27 of 30 files checked” note with an expandable list, or the three unchecked files shown alongside the results?
+
+User
+Have the list of 27 checked and at the end have a different section titled something like "Unchecked File" and show the three unchecked PDFs in a similar compact list form.
+
+Interview note
+Show checked files first, then a separate “Unchecked Files” section using the same compact list format.
+
+Question 22 — Reading scanned PDFs
+For PDFs that contain only scanned pages, should AskSorlo try to read the text from the page images automatically, or list them under “Unchecked Files” with an option to scan them on demand?
+
+User
+Yes, first try to recognize the text in the pdf first.
+
+Interview note
+Try text recognition on scanned PDF pages during the search. List them under “Unchecked Files” if text recognition cannot make them searchable.
+
+Question 23 — First-release file types
+Beyond PDFs and PowerPoint slides, which file types would AskSorlo need to read on day one for you to use it regularly? Examples include Word documents, spreadsheets, plain-text notes, and images such as screenshots.
+
+User
+Docx, txt, csv. xslx, and any other common forms. everything also including pictures.
+
+Interview note
+The requested formats include DOCX, TXT, CSV, XLSX (interpreted from “xslx”), PDF, PowerPoint, pictures, and other common formats. The broader list is open.
+
+Question 24 — Searching pictures
+If you ask AskSorlo to find a picture of a bell curve, should it recognize the curve itself even if the picture has no caption, or is reading visible text from screenshots and photos enough for the first version?
+
+User
+For the first version, let's just focus on visbile text.
+
+Interview note
+For pictures in the first version, focus on recognizing visible text.
+
+Question 25 — Chat layout in the right pane
+When you open AskSorlo in the right pane, should chat be the main view with notes and summaries a click away, or should the current file’s notes and summary stay visible above the chat?
+
+User
+The chat should be the main view of the AskSorlo pane, but just be an additional section.
+
+Interview note
+Add chat as a section within AskSorlo and make it the main view. Keep the existing notes and summaries available.
+
+Question 26 — Where to review search results
+If a search turns up dozens of Stats files, where would you want to review them? Should the list expand inline in the chat, or should chat show a compact summary with a button that opens a larger review view?
+
+User
+Show a compact summary with a button that opens a larger review view.
+
+Interview note
+Show a compact summary in chat and provide a button that opens the larger results review.
+
+Question 27 — Which files start selected
+When you open the review to choose files for the Stats folder, should AskSorlo preselect the files it confidently matched and let you add uncertain ones, or start with every file unchecked?
+
+User
+You can preselect ones that you are confident on.
+
+Interview note
+Preselect confident matches and let the user choose whether to include uncertain matches.
+
+Question 28 — Where to create the new folder
+When you say “Put these in a Stats folder” without saying where, should AskSorlo suggest a location for you to confirm, or open a folder picker and let you choose the location from scratch?
+
+User
+Is there a way for the user to select the location on the main Sorlo page and navigate to the location?
+
+Codex
+Yes. AskSorlo could keep the reviewed files selected while the user navigates the main Sorlo file view. A “Use this folder” button would confirm the open folder as the parent for the new Stats folder. Sorlo would show the full destination before any file changes.
+
+Question 28 — Follow-up
+Should navigating in the main file view and clicking “Use this folder” be the default way to choose where the new folder goes?
+
+User
+Is it possible to have the UI intuitive to do this? For example, during this search process, everything else blurs out and you can't click on individual files, but you can only expand files. Furthermore, is it possible to only have the button "add to this folder" at top instead of the normal options?
+
+Codex
+Yes. During destination selection, Sorlo can dim the surrounding controls, disable individual file rows, and keep folders available to expand or open. The top bar can show the current path and replace its usual buttons with one primary action, “Add to this folder.” Escape or a small Cancel control can exit destination selection. Choosing the folder leads to a preview of the destination and the pending copy or move.
+
+Question 29 — What the destination button does
+If you’re viewing Documents and click “Add to this folder,” should AskSorlo propose creating Documents/Stats if you requested a new Stats folder, or should the button always mean adding the files directly to Documents?
+
+User
+There should be an option to still create a new folder within any section. The user should create the folder first if inputting documents, but if the user already prompted to create a folder, create the stats folder with the related files in that location.
+
+Interview note
+Keep a New Folder option available while choosing a destination. If the user is simply adding files, they can create a folder first and then select it. If their prompt already asked for a new Stats folder, treat the selected location as its parent and preview creating Stats there and copying or moving the selected files into it.
+
+Question 30 — Name conflicts
+If the destination already contains a different file named homework_3.pdf, should AskSorlo suggest keeping both under distinct names, or leave that file out of the operation until you choose what to do?
+
+User
+It should give a popup that gives the option to either rename or replace. How many more questions are left?
+
+Interview note
+Show a name-conflict popup with Rename and Replace choices. Two interview questions remain, including Question 31 below.
+
+Question 31 — Recovering a replaced file
+If you choose Replace, should AskSorlo keep the previous version recoverable and skip the replacement if it cannot preserve that version?
+
+User
+Keep the old file recoverable in the trash or something, so that it is no longer in the same folder, but still recoverable. If it can't preserve the old version, rename the other file, the one you're replacing, to title_old.
+
+Interview note
+For Replace, prefer sending the existing destination file to the system Trash or Recycle Bin so it remains recoverable outside the folder. If that is unavailable, rename the existing destination file with an _old suffix before placing the incoming file. The fallback must also avoid overwriting any existing file.
+
+Question 32 — What makes the first version useful
+Would a first version that finds the right files, lets you review them, and answers questions with source links be useful on its own, or would it also need to create the Stats folder and copy or move the reviewed files before you’d use it?
+
+User
+Would both be possible or would that be too much for the first version?
+
+Codex
+Both can fit in the first release. A practical build order is to get search, review, and sourced answers working, then add folder creation and confirmed copying or moving through Sorlo's normal file operations. Copying can be tested earlier because the originals stay in place. Moving and replacing should ship when Sorlo can handle name conflicts, interrupted transfers, and recovery reliably on Windows and macOS. Replace can follow separately if needed.
+
+Question 32 — Restated
+Would you be happy with a first release that can create the Stats folder and copy the reviewed files, with Move and Replace added once recovery is tested, or does Move need to be there on day one?
+
+User
+It's fine for now to copy the selected files. We'll table the move for a later day.
+
+Interview conclusion
+--------------------
+
+For the first release, AskSorlo should find files, let the user review the matches, answer questions with source links, and create a destination folder and copy the selected files after confirmation. Move is deferred.
+
+- Make chat the main view in the right-hand AskSorlo pane, alongside the existing notes and summaries.
+- Use onboarding to learn where the user typically looks for files. Narrow searches by scope, file type, and download or modified date before checking contents. Keep follow-ups within the current file set unless the user asks to search again.
+- Show a compact summary in chat with a button to open the larger review. Put uncertain matches at the top, preselect confident matches, and show short excerpts with key phrases highlighted. Provide a separate compact section for unchecked files.
+- Support searches in headings or anywhere in the file as specified by the user. Try text recognition on scanned PDFs and visible text in pictures. Give one combined answer with links to supporting files unless the user asks for a file-by-file breakdown.
+- Prefer local model processing. At one minute, offer hosted processing while local work continues. Apply the user's permission choice, show which files would be shared, and keep a Stop control available during hosted processing. Offer a hosted redo after a local answer.
+- Keep chat history for 30 days unless the user explicitly saves the conversation. Preserve quoted excerpts and mark sources that no longer exist.
+- Let users browse to a destination in Sorlo's main file view, create a folder when needed, and preview the copy before confirming. The previously discussed Replace recovery behavior remains recorded above.

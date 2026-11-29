@@ -5,6 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
+const { isTextFile, previewRegularFile } = require('./preview-service');
 const execFileAsync = promisify(execFile);
 
 function describeError(error) {
@@ -337,7 +338,7 @@ async function renameItem(sourceInput, nextName) {
   if (!validPath(sourceInput) || typeof nextName !== 'string' || nextName.trim().length === 0 || nextName.length > 255) throw new Error('Enter a valid file name.');
   const source = expandPath(sourceInput);
   const name = nextName.trim();
-  if (name === '.' || name === '..' || name !== path.basename(name)) throw new Error('A name cannot contain a path separator.');
+  if (name === '.' || name === '..' || /[\\/]/.test(name) || name !== path.basename(name)) throw new Error('A name cannot contain a path separator.');
   if (source === path.parse(source).root) throw new Error('A filesystem root cannot be renamed.');
   const destination = path.join(path.dirname(source), name);
   if (path.resolve(source) === path.resolve(destination)) return { status: 'unchanged', source, destination };
@@ -366,7 +367,7 @@ async function createFolder(parentInput, name) {
   if (!validPath(parentInput) || typeof name !== 'string' || name.trim().length === 0 || name.length > 255) throw new Error('Enter a valid folder name.');
   const parent = expandPath(parentInput);
   const folderName = name.trim();
-  if (folderName === '.' || folderName === '..' || folderName !== path.basename(folderName)) throw new Error('A name cannot contain a path separator.');
+  if (folderName === '.' || folderName === '..' || /[\\/]/.test(folderName) || folderName !== path.basename(folderName)) throw new Error('A name cannot contain a path separator.');
   const parentStat = await fs.promises.stat(parent);
   if (!parentStat.isDirectory()) throw new Error('Create a folder inside an existing folder.');
   const destination = path.join(parent, folderName);
@@ -379,4 +380,69 @@ async function createFolder(parentInput, name) {
   }
 }
 
-module.exports = { describeError, validPath, expandPath, completeDirectories, listChildren, inspectFolder, getPlaces, getDrives, statEntry, isPathInside, moveItem, moveItems, copyItems, renameItem, createFolder };
+async function previewFile(input) {
+  if (!validPath(input)) throw new Error('Invalid preview path.');
+  const location = expandPath(input);
+  const stat = await fs.promises.lstat(location);
+  if (stat.isSymbolicLink()) return { type: 'unsupported', reason: 'Links are not read for preview.' };
+  if (stat.isDirectory()) {
+    const entries = await listChildren(location, '', 40);
+    const folders = entries.filter(entry => entry.isDirectory).length;
+    const files = entries.length - folders;
+    return { type: 'folder', entries: entries.map(entry => ({ name: entry.name, kind: entry.kind, isDirectory: entry.isDirectory })), folders, files, limited: entries.length >= 40 };
+  }
+  return previewRegularFile(location, stat);
+}
+
+async function searchFileContents(inputs, query) {
+  if (!Array.isArray(inputs) || inputs.length > 500 || typeof query !== 'string' || !query.trim()) return [];
+  const needle = query.trim().toLocaleLowerCase();
+  const results = [];
+  for (const input of inputs) {
+    if (!validPath(input)) continue;
+    const location = expandPath(input);
+    if (!isTextFile(location)) continue;
+    try {
+      const stat = await fs.promises.lstat(location);
+      if (!stat.isFile() || stat.size > 2 * 1024 * 1024) continue;
+      const text = await fs.promises.readFile(location, 'utf8');
+      const index = text.toLocaleLowerCase().indexOf(needle);
+      if (index < 0) continue;
+      const start = Math.max(0, index - 60); const end = Math.min(text.length, index + needle.length + 100);
+      results.push({ path: location, snippet: text.slice(start, end).replace(/\s+/g, ' ').trim() });
+    } catch { /* An unreadable file is skipped and never treated as a match. */ }
+  }
+  return results;
+}
+
+async function analyzeStorage(input) {
+  if (!validPath(input)) throw new Error('Invalid storage path.');
+  const root = expandPath(input);
+  const rootStat = await fs.promises.stat(root);
+  if (!rootStat.isDirectory()) throw new Error('Storage analysis requires a folder or volume.');
+  const queue = [{ location: root, depth: 0 }];
+  const files = [];
+  let inspected = 0; let denied = 0; let limited = false;
+  while (queue.length && inspected < 5000) {
+    const { location, depth } = queue.shift();
+    let handle;
+    try { handle = await fs.promises.opendir(location); }
+    catch { denied++; continue; }
+    try {
+      for await (const item of handle) {
+        if (inspected++ >= 5000) { limited = true; break; }
+        const child = path.join(location, item.name);
+        try {
+          const stat = await fs.promises.lstat(child);
+          if (stat.isSymbolicLink()) continue;
+          if (stat.isDirectory() && depth < 8) queue.push({ location: child, depth: depth + 1 });
+          else if (stat.isFile()) files.push({ path: child, name: item.name, size: stat.size, modified: stat.mtimeMs });
+        } catch { denied++; }
+      }
+    } finally { try { await handle.close(); } catch { /* Iterator may close it. */ } }
+  }
+  files.sort((a, b) => b.size - a.size);
+  return { files: files.slice(0, 100), inspected, denied, limited: limited || queue.length > 0, totalBytes: files.reduce((sum, file) => sum + file.size, 0) };
+}
+
+module.exports = { describeError, validPath, expandPath, completeDirectories, listChildren, inspectFolder, getPlaces, getDrives, statEntry, isPathInside, moveItem, moveItems, copyItems, renameItem, createFolder, previewFile, searchFileContents, analyzeStorage };

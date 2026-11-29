@@ -3,7 +3,9 @@
 const { app, BrowserWindow, ipcMain, shell, nativeTheme, clipboard, nativeImage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { describeError, validPath, expandPath, completeDirectories, listChildren, inspectFolder, getPlaces, getDrives, statEntry, moveItem, moveItems, copyItems, renameItem, createFolder } = require('./file-service');
+const { describeError, validPath, expandPath, completeDirectories, listChildren, inspectFolder, getPlaces, getDrives, statEntry, moveItem, moveItems, copyItems, renameItem, createFolder, previewFile, searchFileContents, analyzeStorage } = require('./file-service');
+const { registerFavoritesHandlers } = require('./favorites-service');
+const { registerAskSorlo } = require('./ask-sorlo-ipc');
 
 const scans = new Map();
 const watchers = new Map();
@@ -106,6 +108,8 @@ function createWindow(initialPath = '') {
 
 app.whenReady().then(() => {
   if (process.platform === 'darwin') app.dock.setIcon(path.join(__dirname, 'assets', 'sorlo-app-icon.png'));
+  registerFavoritesHandlers(ipcMain, path.join(app.getPath('userData'), 'favorites.json'));
+  registerAskSorlo(ipcMain, app.getPath('userData'));
   ipcMain.handle('fm:places', getPlaces);
   ipcMain.handle('fm:drives', getDrives);
   ipcMain.handle('fm:complete-directories', async (_event, value) => {
@@ -120,6 +124,27 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('fm:inspect-folder', async (_event, location) => {
     try { return await inspectFolder(location); }
+    catch (error) { throw new Error(describeError(error)); }
+  });
+  ipcMain.handle('fm:preview', async (_event, value) => {
+    try {
+      const preview = await previewFile(value);
+      if (validPath(value) && ['pdf', 'document', 'presentation'].includes(preview.type)) {
+        try {
+          const thumbnail = await nativeImage.createThumbnailFromPath(expandPath(value), { width: 900, height: 1100 });
+          if (!thumbnail.isEmpty()) return { ...preview, thumbnailDataUrl: thumbnail.toDataURL() };
+        } catch { /* Text or metadata preview remains available without a platform thumbnail. */ }
+      }
+      return preview;
+    }
+    catch (error) { throw new Error(describeError(error)); }
+  });
+  ipcMain.handle('fm:search-contents', async (_event, values, query) => {
+    try { return await searchFileContents(values, query); }
+    catch (error) { throw new Error(describeError(error)); }
+  });
+  ipcMain.handle('fm:analyze-storage', async (_event, value) => {
+    try { return await analyzeStorage(value); }
     catch (error) { throw new Error(describeError(error)); }
   });
   ipcMain.handle('fm:system-icon', async (_event, value, requestedSize) => {

@@ -3,11 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Sorlo — File explorer</title>
   <link rel="icon" type="image/png" href="assets/sorlo-app-icon.png">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="icon-accents.css">
+  <link rel="stylesheet" href="ask-sorlo.css">
+  <script defer src="ask-sorlo-ui.js"></script>
   <script defer src="renderer.js"></script>
 </head>
 <body>
@@ -48,8 +50,9 @@
       <div class="toolbar">
         <div class="nav-buttons" aria-label="Navigation"><button id="back" type="button" aria-label="Back" title="Back">‹</button><button id="forward" type="button" aria-label="Forward" title="Forward">›</button><button id="up" type="button" aria-label="Up one folder" title="Up one folder">↑</button></div><span class="toolbar-divider" aria-hidden="true"></span>
         <div class="path-area"><div id="path-display" class="path-display" aria-label="Current path"></div><form id="path-form" class="path-form hidden" role="search" aria-label="Go to folder"><label class="sr-only" for="path-input">Folder path</label><input id="path-input" type="text" spellcheck="false" autocomplete="off" placeholder="Enter a folder path" aria-label="Folder path"><button type="submit" aria-label="Go to path">Go</button></form></div>
-        <label class="search-wrap"><svg aria-hidden="true"><use href="#i-search"/></svg><span class="sr-only">Filter filenames in this folder</span><input id="filter-input" type="search" placeholder="Search in this folder" autocomplete="off"></label>
+        <div class="search-wrap"><svg aria-hidden="true"><use href="#i-search"/></svg><label class="sr-only" for="filter-input">Search this folder</label><input id="filter-input" type="search" placeholder="Search this folder" autocomplete="off"><button id="search-contents" type="button" aria-pressed="false" aria-label="Search words inside files" title="Search words inside files">Aa</button><button id="clear-search" type="button" aria-label="Clear search and filters" title="Clear search and filters" hidden>×</button><button id="toggle-filters" type="button" aria-expanded="false" aria-controls="filter-panel" title="Show filters">☷<span class="sr-only">Show filters</span></button></div>
       </div>
+      <section id="filter-panel" class="filter-panel" aria-label="File filters" hidden><details class="date-filter-dropdown"><summary>Filter by date</summary><div class="date-filter-popover"><label>From date<input id="filter-from" type="date"></label><label>To date<input id="filter-to" type="date"></label></div></details><label>File type<select id="filter-kind"><option value="">All types</option><option value="folder">Folders</option><option value="document">Documents and text</option><option value="image">Images</option><option value="video">Video</option><option value="audio">Audio</option><option value="archive">Archives</option></select></label><button id="apply-filters" type="button">Apply</button><button id="clear-filters" type="button" title="Clear search and filters">Clear all</button><span id="filter-disclosure">Use the Aa button in Search this folder to search words inside supported local text files.</span></section>
       <div class="command-bar" aria-label="Folder commands">
         <div class="command-group command-primary"><button id="new-folder" type="button" title="Create a folder"><svg aria-hidden="true"><use href="#i-add"/></svg><span>New folder</span></button></div>
         <div class="command-separator" aria-hidden="true"></div>
@@ -106,7 +109,7 @@
         </div>
       </section>
       <div class="workspace"><section id="primary-browser" class="browser" aria-labelledby="folder-title">
-        <header class="location-header"><div class="location-title"><h1 id="folder-title">Files</h1><span id="folder-subtitle">Choose a location</span></div><div class="view-actions"><button id="refresh" type="button" title="Refresh folder">↻ <span>Refresh</span></button><button id="toggle-details" type="button" aria-controls="details" aria-expanded="true">☷ <span>Details</span></button></div></header>
+        <header class="location-header"><div class="location-title"><h1 id="folder-title">Files</h1><span id="folder-subtitle">Choose a location</span></div><div class="view-actions"><button id="review-storage" type="button" title="Review large and older files" hidden>◴ <span>Review unused files</span></button><button id="refresh" type="button" title="Refresh folder">↻ <span>Refresh</span></button><button id="toggle-details" type="button" aria-controls="details" aria-expanded="true" title="Show or hide file details">☷ <span>Details</span></button></div></header>
         <div class="table-head" role="group" aria-label="Sort files"><button type="button" data-sort="name">Name <span class="sort-mark" aria-hidden="true"></span></button><button type="button" data-sort="modified">Modified <span class="sort-mark" aria-hidden="true"></span></button><button type="button" data-sort="kind">Kind <span class="sort-mark" aria-hidden="true"></span></button><button type="button" data-sort="size">Size <span class="sort-mark" aria-hidden="true"></span></button></div>
         <div id="file-viewport" class="file-viewport" role="listbox" aria-label="Files" tabindex="0" aria-multiselectable="true"><div id="file-spacer" class="file-spacer"><div id="visible-rows" class="visible-rows"></div></div><div id="empty-state" class="empty-state">Choose a location to browse files.</div></div>
         <footer class="status"><span id="status-text" role="status" aria-live="polite">Ready</span><span id="item-count"></span></footer>
@@ -124,11 +127,44 @@
     </main>
     <div id="assistant-resizer" class="pane-resizer assistant-resizer" role="separator" aria-orientation="vertical" aria-label="Resize assistant pane" tabindex="0"></div>
     <div class="assistant-rail"><button id="collapse-assistant" class="assistant-toggle" type="button" aria-controls="details" aria-expanded="true" aria-label="Collapse assistant panel" title="Collapse assistant panel">›</button><aside id="details" class="details" aria-label="Assistant and file details">
-        <div class="assistant-head"><div class="assistant-title"><span class="spark" aria-hidden="true">✦</span><span>Ask Sorlo</span><span class="later-head">Coming later</span></div><p>Work with the files you select</p></div>
-        <div class="pane-tabs"><button id="assistant-tab" type="button" class="active" aria-current="page">Assistant</button><button id="file-details-tab" type="button">File details</button></div>
-        <div id="assistant-view" class="assistant-view"><div class="eyebrow" id="selection-label">SELECTED FILE · 0</div><div id="assistant-selection" class="selected-card empty-selection">Select a file to see its context here.</div><p class="access-note">No file contents are read for this panel.</p><div class="eyebrow suggestion-label">SUGGESTED QUESTIONS · COMING LATER</div><button type="button" class="suggestion" disabled>Summarize the main findings <span aria-hidden="true">↗</span></button><button type="button" class="suggestion" disabled>Which dates matter? <span aria-hidden="true">↗</span></button><button type="button" class="suggestion" disabled>What should I follow up on? <span aria-hidden="true">↗</span></button></div>
-        <div id="file-details-view" class="details-scroll hidden"><div class="eyebrow">FILE SELECTION</div><h2 id="details-title">File details</h2><div id="details-content" class="details-content"><div class="detail-placeholder" aria-hidden="true">◇</div><p>Select a file to see its details.</p></div></div>
-        <div id="assistant-footer" class="assistant-footer"><div class="disabled-composer" aria-disabled="true"><span>Ask about the selected file…</span><span class="send-disabled" aria-hidden="true">↑</span></div><p>Coming later. No file contents are read or sent.</p></div>
+        <div class="assistant-head"><div class="assistant-title"><span class="spark" aria-hidden="true">✦</span><span>Ask Sorlo</span></div></div>
+        <div class="pane-tabs"><button id="assistant-tab" type="button" class="active" aria-current="page">Chat</button><button id="assistant-notes-tab" type="button">Notes &amp; summary</button><button id="file-details-tab" type="button">File details</button></div>
+        <section id="ask-chat" class="ask-chat" aria-label="AskSorlo chat">
+          <div class="ask-actions ask-history">
+            <label class="ask-history-label"><span class="ask-sr">Conversation history</span><select id="ask-history" aria-label="Conversation history"></select></label>
+            <button id="ask-new" type="button">New chat</button>
+            <button id="ask-save" type="button" disabled>Save</button>
+          </div>
+          <div id="ask-log" class="ask-log" role="log" aria-label="Messages" tabindex="0"></div>
+          <div id="ask-host-offer" class="ask-notice" hidden>
+            <p>Local processing has taken a minute. A hosted model may answer faster.</p>
+            <button id="ask-show-hosted" type="button">Review hosted option</button>
+            <button id="ask-dismiss-hosted" type="button">Keep working locally</button>
+          </div>
+          <form id="ask-form" class="ask-form">
+            <div class="ask-actions"><button id="ask-folder" type="button">Use current folder</button><button id="ask-attach" type="button" disabled>Attach selection</button></div>
+            <div id="ask-scope" class="ask-scope" aria-label="Search scope"></div>
+            <details class="ask-options">
+              <summary>Search filters &amp; privacy</summary>
+              <div class="ask-filters">
+                <label>Search in<select id="ask-mode"><option value="">From question</option><option value="anywhere">Anywhere in the file</option><option value="headings">Headings</option><option value="names">Filenames</option></select></label>
+                <label>File extensions<input id="ask-types" placeholder="pdf, pptx, docx"></label>
+                <label>File date from<input id="ask-from" type="date"></label>
+                <label>File date through<input id="ask-to" type="date"></label>
+                <label class="ask-check"><input id="ask-recursive" type="checkbox"> Include subfolders</label>
+              </div>
+              <p>Uses the modified date or the download date when available.</p>
+              <p id="ask-privacy">Search and chat history are local. Hosted processing requires permission.</p>
+              <div class="ask-actions"><button id="ask-revoke" type="button">Clear hosted permission</button><button id="ask-delete" type="button" disabled>Delete chat</button></div>
+            </details>
+            <label for="ask-question" class="ask-sr">Question about your files</label>
+            <textarea id="ask-question" rows="2" maxlength="1800" placeholder="Ask about your files…"></textarea>
+            <div class="ask-actions"><button id="ask-send" class="ask-primary" type="submit">Send</button><button id="ask-stop" type="button" hidden>Stop</button><span id="ask-status" role="status"></span></div>
+          </form>
+        </section>
+        <div id="assistant-view" class="assistant-view hidden"><div class="eyebrow" id="selection-label">SELECTED FILE · 0</div><div id="assistant-selection" class="selected-card empty-selection">Select a file to see its context here.</div><p class="access-note">Nothing is uploaded from Notes &amp; summary. Summaries are generated locally from bounded previews.</p><div class="eyebrow note-label">YOUR NOTE</div><textarea id="assistant-note" rows="4" placeholder="Add a private note about the selected file or folder" disabled></textarea><div class="assistant-actions"><button id="save-note" type="button" disabled>Save note</button><button id="generate-summary" type="button" disabled>Generate local summary</button></div><div class="eyebrow summary-label">SORLO LOCAL SUMMARY</div><div id="assistant-summary" class="local-summary">Select one item to create a summary.</div></div>
+        <div id="file-details-view" class="details-scroll hidden"><div class="eyebrow">FILE SELECTION</div><h2 id="details-title">File details</h2><div id="details-content" class="details-content"><div class="detail-placeholder" aria-hidden="true">◇</div><p>Select a file to see its details.</p></div><div class="eyebrow preview-label">BUILT-IN PREVIEW</div><div id="file-preview" class="file-preview">Select one item to preview it inside Sorlo.</div></div>
+        <div id="assistant-footer" class="assistant-footer hidden"><p>File notes and summaries are stored locally.</p></div>
       </aside>
     </div>
   </div>
@@ -146,6 +182,7 @@
     <button type="button" role="menuitem" data-menu-action="rename"><span>Rename…</span><kbd>F2</kbd></button>
     <div class="context-menu-separator" role="separator"></div>
     <div class="context-menu-label" role="presentation">ORGANIZE</div>
+    <button type="button" role="menuitem" data-menu-action="favorite"><span id="favorite-label">Add to Favorites</span><span aria-hidden="true">★</span></button>
     <button type="button" role="menuitem" data-menu-action="zip" aria-haspopup="menu" aria-expanded="false"><span>Zip</span><span aria-hidden="true">›</span></button>
     <div class="context-menu-separator" role="separator"></div>
     <div class="context-menu-label" role="presentation">INFO</div>
@@ -156,13 +193,26 @@
     <button type="button" role="menuitem" class="context-task" data-menu-action="add-task"><span><b aria-hidden="true">✦</b> Add Task…</span><small>Preview</small></button>
   </div>
   <div id="folder-context-menu" class="context-menu" role="menu" aria-label="Folder background actions" hidden><div class="context-menu-label" role="presentation">EDIT</div><button type="button" role="menuitem" data-folder-action="copy" data-folder-copy><span>Copy</span><kbd>Ctrl/Cmd+C</kbd></button><button type="button" role="menuitem" data-folder-action="paste" data-folder-paste><span>Paste</span><kbd>Ctrl/Cmd+V</kbd></button><div class="context-menu-separator" role="separator"></div><div class="context-menu-label" role="presentation">NAVIGATE</div><button type="button" role="menuitem" data-folder-action="goto">Go to Folder…</button><button type="button" role="menuitem" data-folder-action="refresh">Refresh Folder</button><button type="button" role="menuitem" data-folder-action="copy-path">Copy Current Folder Path</button><div class="context-menu-separator" role="separator"></div><div class="context-menu-label" role="presentation">VIEW</div><button type="button" role="menuitem" data-folder-action="layout" aria-haspopup="menu" aria-expanded="false"><span>Layout</span><span aria-hidden="true">›</span></button><button type="button" role="menuitem" data-folder-action="toggle-details">Show or Hide Details Pane</button></div>
-  <div id="layout-context-menu" class="context-menu layout-context-menu" role="menu" aria-label="Layout" hidden><button type="button" role="menuitemradio" data-layout-action="large-icons" aria-checked="false">Large Icons</button><button type="button" role="menuitemradio" data-layout-action="medium-icons" aria-checked="false">Medium Icons</button><button type="button" role="menuitemradio" data-layout-action="comfortable-list" aria-checked="true">Comfortable List</button><button type="button" role="menuitemradio" data-layout-action="compact-list" aria-checked="false">Compact List</button></div>
-  <div id="sort-command-menu" class="context-menu layout-context-menu" role="menu" aria-label="Sort files" hidden><button type="button" role="menuitemradio" data-command-sort="name">Name</button><button type="button" role="menuitemradio" data-command-sort="modified">Date modified</button><button type="button" role="menuitemradio" data-command-sort="kind">Type</button><button type="button" role="menuitemradio" data-command-sort="size">Size</button></div>
+  <div id="layout-context-menu" class="context-menu layout-context-menu" role="menu" aria-label="Layout" hidden><button type="button" role="menuitemradio" data-layout-action="large-icons" aria-checked="false">Large Icons</button><button type="button" role="menuitemradio" data-layout-action="medium-icons" aria-checked="false">Medium Icons</button><button type="button" role="menuitemradio" data-layout-action="comfortable-list" aria-checked="true">Comfortable List</button><button type="button" role="menuitemradio" data-layout-action="compact-list" aria-checked="false">Compact List</button><button type="button" role="menuitemradio" data-layout-action="tree" aria-checked="false">Folder Tree</button></div>
+  <div id="sort-command-menu" class="context-menu layout-context-menu" role="menu" aria-label="Sort files" hidden><button type="button" role="menuitemradio" data-command-sort="name">Name</button><button type="button" role="menuitemradio" data-command-sort="modified">Date modified</button><button type="button" role="menuitemradio" data-command-sort="kind">Type</button><button type="button" role="menuitemradio" data-command-sort="size">Size</button><button type="button" role="menuitemradio" data-command-sort="recent">Last viewed in Sorlo</button><button type="button" role="menuitemradio" data-command-sort="least">Least recently viewed</button></div>
   <div id="zip-context-menu" class="context-menu layout-context-menu" role="menu" aria-label="Zip actions" hidden><button type="button" role="menuitem" data-zip-action="open">Open Archive</button><button type="button" role="menuitem" data-zip-action="create" disabled title="Archive creation is not available in this read-only prototype">Create ZIP…</button><button type="button" role="menuitem" data-zip-action="extract" disabled title="Archive extraction is not available in this read-only prototype">Extract to New Folder…</button></div>
   <div id="tab-context-menu" class="context-menu" role="menu" aria-label="Folder tab actions" hidden><div class="context-menu-label" role="presentation">TAB</div><button type="button" role="menuitem" data-tab-action="duplicate">Duplicate Tab</button><button type="button" role="menuitem" data-tab-action="move-pane">Move to New Pane</button><button type="button" role="menuitem" data-tab-action="copy-path">Copy Folder Path</button><div class="context-menu-separator" role="separator"></div><div class="context-menu-label" role="presentation">CLOSE</div><button type="button" role="menuitem" data-tab-action="close">Close Tab</button><button type="button" role="menuitem" data-tab-action="close-others">Close Other Tabs</button><button type="button" role="menuitem" data-tab-action="close-right">Close Tabs to the Right</button><button type="button" role="menuitem" data-tab-action="close-pane">Close Pane</button></div>
   <div id="drag-destination-tooltip" class="drag-destination-tooltip" role="status" aria-live="polite" hidden></div>
   <div id="rename-modal" class="navigation-modal" role="dialog" aria-modal="true" aria-labelledby="rename-title" hidden><section class="navigation-card rename-card"><h2 id="rename-title">Rename</h2><label for="rename-input">New name</label><input id="rename-input" type="text" autocomplete="off" spellcheck="false"><p id="rename-error" role="alert" hidden></p><div class="rename-actions"><button id="rename-cancel" type="button">Cancel</button><button id="rename-confirm" type="button">Rename</button></div></section></div>
   <div id="navigation-modal" class="navigation-modal" role="dialog" aria-modal="true" aria-labelledby="navigation-title" hidden><section class="navigation-card"><h2 id="navigation-title">Go to folder</h2><label for="navigation-input" id="navigation-label">Folder path</label><input id="navigation-input" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="navigation-results" aria-expanded="true"><div id="navigation-results" role="listbox" aria-label="Suggested folders"></div><p id="navigation-error" role="alert" hidden></p><p class="navigation-help">Use ↑ and ↓ to choose, Enter to open, Esc to close.</p></section></div>
+  <div id="storage-modal" class="navigation-modal" role="dialog" aria-modal="true" aria-labelledby="storage-title" hidden><section class="navigation-card storage-card"><h2 id="storage-title">Review unused files</h2><p id="storage-summary">Sorlo will scan this location locally and list large files. Nothing will be deleted.</p><div id="storage-results" class="storage-results"></div><p class="navigation-help">“Last used” is not consistently available across filesystems, so Sorlo shows last modified and local interaction history when recorded.</p><div class="rename-actions"><button id="close-storage" type="button">Close</button></div></section></div>
+  <div id="sorlo-tooltip" class="sorlo-tooltip" role="tooltip" hidden></div>
+  <div id="ask-host-status" class="ask-notice ask-actions" hidden><span role="status">Hosted processing · OpenAI</span><button id="ask-stop-hosted" type="button">Stop</button></div>
+  <dialog id="ask-review" class="ask-dialog" aria-labelledby="ask-review-title">
+    <header><h2 id="ask-review-title">Review files</h2><form method="dialog"><button>Close</button></form></header>
+    <div id="ask-review-list" class="ask-dialog-body"></div>
+    <footer><span id="ask-review-count" role="status"></span><button id="ask-use-reviewed" class="ask-primary" type="button">Use selected in chat</button></footer>
+  </dialog>
+  <dialog id="ask-consent" class="ask-dialog" aria-labelledby="ask-consent-title">
+    <header><h2 id="ask-consent-title">Review hosted request</h2><form method="dialog"><button>Cancel</button></form></header>
+    <div id="ask-consent-body" class="ask-dialog-body"></div>
+    <footer id="ask-consent-actions"></footer>
+  </dialog>
   <div id="task-preview-modal" class="task-preview-modal" role="dialog" aria-modal="true" aria-labelledby="task-preview-title" hidden>
     <section class="task-preview-card">
       <header><div><span class="preview-kicker">FUTURE FEATURE · DESIGN PREVIEW</span><h2 id="task-preview-title">Add Task</h2><p id="task-preview-context">Build an automation for this item.</p></div><button id="close-task-preview" type="button" aria-label="Close task editor preview">×</button></header>

@@ -65,21 +65,23 @@
   const folderSymbols = { folder: 'Folder', documents: 'Document', pictures: 'Picture', music: 'Music', archive: 'Archive' };
   const folderColors = { default: 'Default', blue: 'Blue', green: 'Green', pink: 'Pink', purple: 'Purple' };
   const paneId = new URLSearchParams(location.search).get('paneId') || 'root';
+  let chat;
   const paneChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('morrow-pane-session') : null;
+  const favoritesChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('sorlo-favorites') : null;
   if (paneMode) document.documentElement.dataset.pane = 'true';
   const ui = {
     main: document.querySelector('.main'), primaryBrowser: $('primary-browser'), places: $('places'), tabs: $('tabs'), title: $('folder-title'), subtitle: $('folder-subtitle'),
-    path: $('path-input'), pathForm: $('path-form'), pathDisplay: $('path-display'), filter: $('filter-input'), viewport: $('file-viewport'),
+    path: $('path-input'), pathForm: $('path-form'), pathDisplay: $('path-display'), filter: $('filter-input'), searchContents: $('search-contents'), clearSearch: $('clear-search'), toggleFilters: $('toggle-filters'), filterPanel: $('filter-panel'), filterFrom: $('filter-from'), filterTo: $('filter-to'), filterKind: $('filter-kind'), applyFilters: $('apply-filters'), clearFilters: $('clear-filters'), viewport: $('file-viewport'),
     spacer: $('file-spacer'), rows: $('visible-rows'), empty: $('empty-state'),
     status: $('status-text'), count: $('item-count'), details: $('details-content'),
     assistantSelection: $('assistant-selection'), selectionLabel: $('selection-label'),
-    assistantView: $('assistant-view'), assistantFooter: $('assistant-footer'),
+    assistantView: $('assistant-view'), assistantFooter: $('assistant-footer'), assistantNote: $('assistant-note'), saveNote: $('save-note'), generateSummary: $('generate-summary'), assistantSummary: $('assistant-summary'), filePreview: $('file-preview'),
     fileDetailsView: $('file-details-view'), assistantTab: $('assistant-tab'), fileDetailsTab: $('file-details-tab'),
     back: $('back'), forward: $('forward'), up: $('up'), refresh: $('refresh'),
     toggleDetails: $('toggle-details'), workspace: document.querySelector('.workspace'),
     newFolder: $('new-folder'), commandCopy: $('command-copy'), commandPaste: $('command-paste'), commandRename: $('command-rename'), commandSort: $('command-sort'), commandLayout: $('command-layout'), commandRefresh: $('command-refresh'), commandDetails: $('command-details'), sortMenu: $('sort-command-menu'), toggleSplit: $('toggle-split'), secondaryBrowser: $('secondary-browser'), secondaryTabs: $('secondary-tabs'), secondaryNewTab: $('secondary-new-tab'), secondaryTitle: $('secondary-title'), secondarySubtitle: $('secondary-subtitle'), secondaryPath: $('secondary-path'), secondaryFiles: $('secondary-files'), secondaryEmpty: $('secondary-empty'), secondaryStatus: $('secondary-status'), secondaryCount: $('secondary-count'), secondaryClose: $('secondary-close'), dockOverlay: $('pane-dock-overlay'),
     contextMenu: $('file-context-menu'), contextSearch: $('context-menu-search'), contextEmpty: $('context-menu-empty'), revealLabel: $('reveal-label'), taskPreview: $('task-preview-modal'),
-    taskPreviewContext: $('task-preview-context'), closeTaskPreview: $('close-task-preview'), dismissTaskPreview: $('dismiss-task-preview'),
+    taskPreviewContext: $('task-preview-context'), closeTaskPreview: $('close-task-preview'), dismissTaskPreview: $('dismiss-task-preview'), favoriteLabel: $('favorite-label'), reviewStorage: $('review-storage'), storageModal: $('storage-modal'), storageSummary: $('storage-summary'), storageResults: $('storage-results'), closeStorage: $('close-storage'), tooltip: $('sorlo-tooltip'),
     folderMenu: $('folder-context-menu'), layoutMenu: $('layout-context-menu'), zipMenu: $('zip-context-menu'), tabMenu: $('tab-context-menu'), dragDestination: $('drag-destination-tooltip'), paneResizer: $('pane-resizer'), navigationModal: $('navigation-modal'), navigationInput: $('navigation-input'), navigationResults: $('navigation-results'), navigationError: $('navigation-error'), renameModal: $('rename-modal'), renameInput: $('rename-input'), renameError: $('rename-error'), renameConfirm: $('rename-confirm'), renameCancel: $('rename-cancel')
   };
   if (paneMode) { ui.workspace.classList.add('details-hidden'); ui.toggleDetails.setAttribute('aria-expanded', 'false'); }
@@ -103,7 +105,9 @@
     lastPointerClickPath: null, lastPointerClickAt: 0, suppressDblClickUntil: 0,
     closedTabs: [], recentFolders: [], navigationMode: 'folder', navigationChoices: [], navigationIndex: -1, navigationRequest: 0, navigationReturnFocus: null,
     contextTabId: null, paneResize: null, layoutDensity: 'comfortable', layoutMode: 'comfortable-list', navigationBasePath: '', navigationDisclosure: null, pendingSelectionPath: null, systemIcons: new Map(), imageThumbnails: new Map(), videoThumbnails: new Map(), clipboardEntries: [], renameEntry: null, newFolderPath: null, renameReturnFocus: null, submenuCloseTimer: null, storageExpanded: true,
-    splitOpen: false, secondary: { tabs: [], activeId: null, nextId: 1, entries: [], selectedPaths: [], loading: false, error: '', scanCancel: null }, dockedPanes: [], nextDockPaneId: 1, contextDockTab: null
+    splitOpen: false, secondary: { tabs: [], activeId: null, nextId: 1, entries: [], selectedPaths: [], loading: false, error: '', scanCancel: null }, dockedPanes: [], nextDockPaneId: 1, contextDockTab: null,
+    filters: { from: '', to: '', kind: '', content: '' }, searchContents: false, contentMatches: new Map(), contentSearchId: 0, contentSearchTimer: 0,
+    favorites: new Set(), favoriteDetails: new Map(), favoriteDetailsRequest: 0, interactions: {}, notes: {}, treeChildren: new Map(), treeExpanded: new Set(), treeLoading: new Set(), storagePaths: new Set(), previewId: 0, assistantEntry: null
   };
 
   function escapeSafeText(node, value) { node.textContent = value == null ? '' : String(value); }
@@ -432,15 +436,16 @@
     scheduleRender();
   }
   function setLayoutMode(mode) {
-    const allowed = ['large-icons', 'medium-icons', 'comfortable-list', 'compact-list'];
+    const allowed = ['large-icons', 'medium-icons', 'comfortable-list', 'compact-list', 'tree'];
     state.layoutMode = allowed.includes(mode) ? mode : 'comfortable-list';
     setLayoutDensity(state.layoutMode === 'compact-list' ? 'compact' : 'comfortable');
-    document.documentElement.dataset.layout = state.layoutMode.includes('icons') ? 'icons' : 'list';
+    document.documentElement.dataset.layout = state.layoutMode === 'tree' ? 'tree' : state.layoutMode.includes('icons') ? 'icons' : 'list';
     document.documentElement.dataset.iconSize = state.layoutMode.replace('-icons', '');
     try { localStorage.setItem('morrow.layoutMode', state.layoutMode); } catch { /* This preference is optional. */ }
     rebuildVisible();
   }
   function layoutMetrics() {
+    if (state.layoutMode === 'tree') return { rowHeight: 54, columns: 1, itemWidth: 0, treeOffset: 78 };
     if (!state.layoutMode.includes('icons')) return { rowHeight: rowHeight(), columns: 1, itemWidth: 0 };
     const extra = 2 * fontSizeIncrease();
     const itemWidth = (state.layoutMode === 'large-icons' ? 172 : 136) + extra;
@@ -472,6 +477,10 @@
     } catch { /* Corrupt local history should not block browsing. */ }
   }
   try { readRecentFolders(localStorage.getItem('morrow.recentFolders')); } catch { /* History is optional. */ }
+  let legacyFavorites = [];
+  try { legacyFavorites = JSON.parse(localStorage.getItem('sorlo.favorites') || '[]').filter(value => typeof value === 'string'); } catch { legacyFavorites = []; }
+  try { state.interactions = JSON.parse(localStorage.getItem('sorlo.interactions') || '{}') || {}; } catch { state.interactions = {}; }
+  try { state.notes = JSON.parse(localStorage.getItem('sorlo.notes') || '{}') || {}; } catch { state.notes = {}; }
   try { setLayoutDensity(localStorage.getItem('morrow.layoutDensity')); } catch { setLayoutDensity('comfortable'); }
   try { setLayoutMode(localStorage.getItem('morrow.layoutMode') || 'comfortable-list'); } catch { setLayoutMode('comfortable-list'); }
   try { setDetailsWidth(Number(localStorage.getItem('morrow.detailsWidth')) || 336); } catch { setDetailsWidth(336); }
@@ -493,6 +502,40 @@
     state.recentFolders = [path, ...state.recentFolders.filter(value => value !== path)].slice(0, 20);
     renderRecentWidget();
     try { localStorage.setItem('morrow.recentFolders', JSON.stringify(state.recentFolders)); } catch { /* History is optional. */ }
+  }
+  function rememberInteraction(path) {
+    if (!path) return;
+    state.interactions[path] = Date.now();
+    const entries = Object.entries(state.interactions).sort((a, b) => b[1] - a[1]).slice(0, 5000);
+    state.interactions = Object.fromEntries(entries);
+    try { localStorage.setItem('sorlo.interactions', JSON.stringify(state.interactions)); } catch { /* Local history is optional. */ }
+  }
+  function applyFavorites(favorites) {
+    state.favorites = new Set(Array.isArray(favorites) ? favorites : []);
+    renderPlaces(basePlaces); updateNavigation(); rebuildVisible(); updateSelectionDetails();
+    void refreshFavoriteDetails();
+  }
+  async function refreshFavoriteDetails() {
+    if (typeof api?.getFavoriteDetails !== 'function') return;
+    const request = ++state.favoriteDetailsRequest;
+    try {
+      const details = await api.getFavoriteDetails();
+      if (request !== state.favoriteDetailsRequest) return;
+      state.favoriteDetails = new Map(details.map(detail => [detail.path, detail]));
+      renderPlaces(basePlaces); updateNavigation();
+    } catch { /* A type lookup failure must not hide saved favorites. */ }
+  }
+  async function toggleFavorite(entry) {
+    if (!entry?.path) return;
+    const favorite = !state.favorites.has(entry.path);
+    try {
+      const favorites = await api.setFavorite(entry.path, favorite);
+      applyFavorites(favorites); favoritesChannel?.postMessage(favorites);
+      try { localStorage.removeItem('sorlo.favorites'); } catch { /* Migration cleanup is optional. */ }
+      ui.status.textContent = favorite ? `Added “${entry.name}” to Sorlo Favorites.` : `Removed “${entry.name}” from Sorlo Favorites.`;
+    } catch (error) {
+      state.error = errorText(error, 'Sorlo Favorites could not be saved.'); updateStatus();
+    }
   }
   function openNavigation(mode = 'folder', basePath = '', disclosure = null) {
     closeContextMenu();
@@ -587,6 +630,9 @@
     tab.selectedPaths = state.selectedPaths.slice();
     tab.selectionAnchorPath = state.selectionAnchorPath;
     tab.scrollTop = ui.viewport.scrollTop;
+    tab.query = ui.filter.value;
+    tab.filters = { ...state.filters };
+    tab.searchContents = state.searchContents;
   }
   function renderTabs() {
     const hint = $('tab-drop-hint');
@@ -637,7 +683,7 @@
   function createTab(path, activate = true, insertIndex = state.tabs.length, force = false) {
     const existing = !force && state.tabs.find(tab => tab.path === path);
     if (existing) { if (activate) switchTab(existing.id); return existing; }
-    const tab = { id: `tab-${state.nextTabId++}`, path, history: [path], historyIndex: 0, selectedPath: null, selectedPaths: [], selectionAnchorPath: null, scrollTop: 0 };
+    const tab = { id: `tab-${state.nextTabId++}`, path, history: [path], historyIndex: 0, selectedPath: null, selectedPaths: [], selectionAnchorPath: null, scrollTop: 0, query: '', filters: { from: '', to: '', kind: '', content: '' }, searchContents: false };
     state.tabs.splice(Math.max(0, Math.min(insertIndex, state.tabs.length)), 0, tab); renderTabs();
     if (activate) switchTab(tab.id);
     return tab;
@@ -668,7 +714,11 @@
     state.selectedPaths = tab.selectedPaths.slice();
     state.selectionAnchorPath = tab.selectionAnchorPath;
     state.pendingScrollTop = tab.scrollTop || 0;
-    ui.path.value = tab.path; ui.filter.value = '';
+    ui.path.value = tab.path; ui.filter.value = tab.query || '';
+    state.filters = { from: '', to: '', kind: '', content: '', ...(tab.filters || {}) };
+    state.searchContents = !!tab.searchContents;
+    syncFilterControls();
+    ui.reviewStorage.hidden = !state.storagePaths.has(tab.path);
     escapeSafeText(ui.title, basename(tab.path)); ui.subtitle.textContent = 'Loading…';
     renderBreadcrumbs(tab.path); hidePathEditor(); renderTabs(); updateNavigation(); scan(tab.path, true, false);
   }
@@ -727,22 +777,99 @@
       case 'size': result = (Number(a.size) || 0) - (Number(b.size) || 0); break;
       case 'modified': result = (new Date(a.modified).valueOf() || 0) - (new Date(b.modified).valueOf() || 0); break;
       case 'kind': result = collator.compare(kindOf(a), kindOf(b)); break;
+      case 'recent': result = (Number(state.interactions[a.path]) || 0) - (Number(state.interactions[b.path]) || 0); break;
+      case 'least': result = (Number(state.interactions[a.path]) || 0) - (Number(state.interactions[b.path]) || 0); break;
       default: result = collator.compare(a.name, b.name);
     }
-    return (result || collator.compare(a.name, b.name)) * state.sortDir;
+    const direction = state.sortKey === 'recent' ? -1 : state.sortKey === 'least' ? 1 : state.sortDir;
+    return (result || collator.compare(a.name, b.name)) * direction;
+  }
+  function availableEntries() {
+    const nested = [...state.treeChildren.values()].flat();
+    return [...state.entries, ...nested.filter(entry => !state.entries.some(root => root.path === entry.path))];
+  }
+  function matchesKind(entry, value) {
+    if (!value) return true;
+    if (value === 'folder') return entry.isDirectory;
+    const extension = entry.name.split('.').pop()?.toLocaleLowerCase() || '';
+    if (value === 'image') return ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'].includes(extension);
+    if (value === 'video') return ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'wmv'].includes(extension);
+    if (value === 'audio') return ['mp3', 'wav', 'm4a', 'ogg', 'flac', 'aac'].includes(extension);
+    if (value === 'archive') return ['zip', '7z', 'rar', 'tar', 'gz', 'bz2'].includes(extension);
+    if (value === 'document') return ['txt', 'md', 'markdown', 'pdf', 'doc', 'docx', 'rtf', 'csv', 'json', 'js', 'ts', 'py', 'html', 'css'].includes(extension);
+    return true;
+  }
+  function matchesFilters(entry) {
+    const from = state.filters.from ? new Date(`${state.filters.from}T00:00:00`).valueOf() : 0;
+    const to = state.filters.to ? new Date(`${state.filters.to}T23:59:59.999`).valueOf() : Infinity;
+    const modified = Number(entry.modified) || 0;
+    if (from && modified < from || Number.isFinite(to) && modified > to) return false;
+    if (!matchesKind(entry, state.filters.kind)) return false;
+    if (state.filters.content && !state.contentMatches.has(entry.path)) return false;
+    return true;
+  }
+  function flattenTree(entries, depth = 0, output = []) {
+    for (const entry of entries) {
+      output.push({ ...entry, _treeDepth: depth });
+      if (entry.isDirectory && state.treeExpanded.has(entry.path)) flattenTree((state.treeChildren.get(entry.path) || []).slice().sort(compare), depth + 1, output);
+    }
+    return output;
+  }
+  async function toggleTreeEntry(entry) {
+    if (!entry?.isDirectory || entry.isSymlink) return;
+    if (state.treeExpanded.has(entry.path)) { state.treeExpanded.delete(entry.path); rebuildVisible(); return; }
+    state.treeExpanded.add(entry.path);
+    if (!state.treeChildren.has(entry.path) && !state.treeLoading.has(entry.path)) {
+      state.treeLoading.add(entry.path); rebuildVisible();
+      try { state.treeChildren.set(entry.path, await api.listChildren(entry.path, '')); }
+      catch (error) { state.treeChildren.set(entry.path, [{ path: `${entry.path}${state.separator}unavailable`, name: errorText(error), kind: 'Unavailable', isDirectory: false, isSymlink: false, size: null, modified: null, error: errorText(error), _treeError: true }]); }
+      finally { state.treeLoading.delete(entry.path); rebuildVisible(); }
+    } else rebuildVisible();
+  }
+  function syncFilterControls() {
+    ui.filterFrom.value = state.filters.from || '';
+    ui.filterTo.value = state.filters.to || '';
+    ui.filterKind.value = state.filters.kind || '';
+    ui.searchContents.setAttribute('aria-pressed', String(state.searchContents));
+    ui.searchContents.classList.toggle('active', state.searchContents);
+    ui.searchContents.title = state.searchContents ? 'Search filenames instead' : 'Search words inside files';
+    ui.filter.placeholder = state.searchContents ? 'Search words inside files' : 'Search this folder';
+    const active = !!(ui.filter.value.trim() || state.filters.from || state.filters.to || state.filters.kind || state.filters.content);
+    ui.clearSearch.hidden = !active;
+  }
+  async function applyFilterControls() {
+    state.filters = { from: ui.filterFrom.value, to: ui.filterTo.value, kind: ui.filterKind.value, content: state.searchContents ? ui.filter.value.trim() : '' };
+    const request = ++state.contentSearchId;
+    state.contentMatches = new Map();
+    if (state.filters.content) {
+      ui.status.textContent = 'Searching supported text files locally…';
+      try {
+        const files = state.entries.filter(entry => !entry.isDirectory && !entry.isSymlink).map(entry => entry.path);
+        const matches = await api.searchFileContents(files, state.filters.content);
+        if (request !== state.contentSearchId) return;
+        state.contentMatches = new Map(matches.map(match => [match.path, match.snippet]));
+      } catch (error) { if (request === state.contentSearchId) state.error = errorText(error, 'Content search failed.'); }
+    }
+    syncFilterControls(); saveActiveTab(); rebuildVisible();
+  }
+  function clearAllFilters() {
+    state.contentSearchId++;
+    clearTimeout(state.contentSearchTimer); ui.filter.value = ''; state.filters = { from: '', to: '', kind: '', content: '' }; state.contentMatches = new Map();
+    syncFilterControls(); saveActiveTab(); ui.viewport.scrollTop = 0; rebuildVisible();
   }
   function rebuildVisible() {
-    const query = ui.filter.value.trim().toLocaleLowerCase();
-    state.visible = (query ? state.entries.filter((entry) => entry.name.toLocaleLowerCase().includes(query)) : state.entries.slice()).sort(compare);
+    const query = state.searchContents ? '' : ui.filter.value.trim().toLocaleLowerCase();
+    let roots = state.entries.filter(entry => (!query || entry.name.toLocaleLowerCase().includes(query)) && matchesFilters(entry)).sort(compare);
+    state.visible = state.layoutMode === 'tree' ? flattenTree(roots) : roots;
     state.activeIndex = state.selectedPath ? state.visible.findIndex((entry) => entry.path === state.selectedPath) : -1;
     if (!state.loading) {
-      const available = new Set(state.entries.map(entry => entry.path));
+      const available = new Set(availableEntries().map(entry => entry.path));
       state.selectedPaths = state.selectedPaths.filter(item => available.has(item));
       if (state.selectedPath && !available.has(state.selectedPath)) state.selectedPath = state.selectedPaths.at(-1) || null;
       updateSelectionDetails();
     }
     const metrics = layoutMetrics();
-    ui.spacer.style.height = `${Math.ceil(state.visible.length / metrics.columns) * metrics.rowHeight}px`;
+    ui.spacer.style.height = `${(metrics.treeOffset || 0) + Math.ceil(state.visible.length / metrics.columns) * metrics.rowHeight}px`;
     if (!state.loading && ui.viewport.scrollTop > ui.spacer.offsetHeight) ui.viewport.scrollTop = Math.max(0, ui.spacer.offsetHeight - ui.viewport.clientHeight);
     updateEmpty();
     updateStatus();
@@ -750,16 +877,21 @@
   }
   function renderRows() {
     const metrics = layoutMetrics();
-    const startRow = Math.max(0, Math.floor(ui.viewport.scrollTop / metrics.rowHeight) - OVERSCAN);
+    const startRow = Math.max(0, Math.floor(Math.max(0, ui.viewport.scrollTop - (metrics.treeOffset || 0)) / metrics.rowHeight) - OVERSCAN);
     const rowCount = Math.ceil(ui.viewport.clientHeight / metrics.rowHeight) + OVERSCAN * 2;
     const start = startRow * metrics.columns;
     const end = Math.min(state.visible.length, (startRow + rowCount) * metrics.columns);
     const fragment = document.createDocumentFragment();
+    if (state.layoutMode === 'tree' && ui.viewport.scrollTop < 140) {
+      const root = document.createElement('div'); root.className = 'tree-root-node'; root.setAttribute('aria-label', `Tree root ${basename(state.currentPath)}`);
+      const icon = document.createElement('span'); icon.className = 'file-icon folder'; icon.append(makeIcon('folder'));
+      const label = document.createElement('strong'); label.textContent = basename(state.currentPath); root.append(icon, label); fragment.append(root);
+    }
     for (let index = start; index < end; index++) {
       const entry = state.visible[index];
       const selected = state.selectedPaths.includes(entry.path);
       const row = document.createElement('div');
-      row.className = `file-row${selected ? ' selected' : ''}${index === state.activeIndex && document.activeElement === ui.viewport ? ' focused' : ''}${state.layoutMode.includes('icons') ? ' icon-layout' : ''}`;
+      row.className = `file-row${selected ? ' selected' : ''}${index === state.activeIndex && document.activeElement === ui.viewport ? ' focused' : ''}${state.layoutMode.includes('icons') ? ' icon-layout' : ''}${state.layoutMode === 'tree' ? ' tree-row' : ''}`;
       row.id = `file-row-${index}`;
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', selected ? 'true' : 'false');
@@ -767,19 +899,27 @@
       row.setAttribute('aria-setsize', String(state.visible.length));
       row.setAttribute('aria-label', `${entry.name}, ${kindOf(entry)}${entry.isDirectory ? '' : `, ${formatSize(entry.size)}`}`);
       row.style.position = 'absolute';
-      row.style.top = `${Math.floor(index / metrics.columns) * metrics.rowHeight}px`;
+      row.style.top = `${(metrics.treeOffset || 0) + Math.floor(index / metrics.columns) * metrics.rowHeight}px`;
       if (fontSizeIncrease()) row.style.height = `${metrics.rowHeight}px`;
-      row.style.left = metrics.columns > 1 ? `${(index % metrics.columns) * metrics.itemWidth}px` : '0';
-      row.style.right = metrics.columns > 1 ? 'auto' : '0';
+      row.style.left = state.layoutMode === 'tree' ? `${24 + (Number(entry._treeDepth) || 0) * 34}px` : metrics.columns > 1 ? `${(index % metrics.columns) * metrics.itemWidth}px` : '0';
+      row.style.right = metrics.columns > 1 ? 'auto' : state.layoutMode === 'tree' ? '12px' : '0';
       row.style.width = metrics.columns > 1 ? `${metrics.itemWidth}px` : '';
+      if (state.layoutMode === 'tree') row.style.setProperty('--tree-depth', String(Number(entry._treeDepth) || 0));
       row.dataset.index = String(index);
       row.dataset.path = entry.path;
       row.draggable = false;
       const name = document.createElement('span'); name.className = 'file-name';
+      if (state.layoutMode === 'tree') {
+        const indent = document.createElement('span'); indent.className = 'tree-spacer'; indent.style.width = `${Math.max(0, Number(entry._treeDepth) || 0) * 18}px`; name.append(indent);
+        if (entry.isDirectory && !entry.isSymlink) {
+          const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'tree-toggle'; toggle.dataset.treePath = entry.path; toggle.setAttribute('aria-label', `${state.treeExpanded.has(entry.path) ? 'Collapse' : 'Expand'} ${entry.name}`); toggle.textContent = state.treeLoading.has(entry.path) ? '…' : state.treeExpanded.has(entry.path) ? '⌄' : '›'; name.append(toggle);
+        } else { const gap = document.createElement('span'); gap.className = 'tree-spacer'; gap.style.width = '19px'; name.append(gap); }
+      }
       const icon = document.createElement('span'); icon.className = `file-icon ${iconOf(entry)}`;
       icon.dataset.path = entry.path; icon.setAttribute('aria-hidden', 'true'); setEntryIcon(icon, entry); if (!applyImageThumbnail(entry, icon) && !applyVideoThumbnail(entry, icon)) applySystemIcon(entry, icon);
       const label = document.createElement('span'); label.className = 'file-name-text'; label.textContent = entry.name;
-      name.append(icon, label);
+      const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = `favorite-toggle${state.favorites.has(entry.path) ? ' active' : ''}`; favorite.dataset.favoritePath = entry.path; favorite.setAttribute('aria-label', `${state.favorites.has(entry.path) ? 'Remove' : 'Add'} ${entry.name} ${state.favorites.has(entry.path) ? 'from' : 'to'} Sorlo Favorites`); favorite.title = favorite.getAttribute('aria-label'); favorite.textContent = state.favorites.has(entry.path) ? '★' : '☆';
+      name.append(icon, label, favorite);
       const modified = document.createElement('span'); modified.className = 'file-meta'; modified.textContent = formatDate(entry.modified);
       const kind = document.createElement('span'); kind.className = 'file-meta'; kind.textContent = kindOf(entry);
       const size = document.createElement('span'); size.className = 'file-meta file-size'; size.textContent = entry.isDirectory ? '—' : formatSize(entry.size);
@@ -794,17 +934,19 @@
     const noRows = state.visible.length === 0;
     ui.empty.hidden = !noRows;
     if (!noRows) return;
-    ui.empty.textContent = state.error ? `Cannot open this folder: ${state.error}` : state.loading ? 'Loading files…' : ui.filter.value.trim() ? 'No filenames match this filter.' : state.currentPath ? 'This folder is empty.' : 'Choose a location to browse files.';
+    const filtered = ui.filter.value.trim() || state.filters.from || state.filters.to || state.filters.kind || state.filters.content;
+    ui.empty.textContent = state.error ? `Cannot open this folder: ${state.error}` : state.loading ? 'Loading files…' : filtered ? 'No items match the active search and filters.' : state.currentPath ? 'This folder is empty.' : 'Choose a location to browse files.';
   }
   function updateStatus() {
     const shown = state.visible.length;
     ui.status.textContent = state.error ? `Error: ${state.error}` : state.loading ? `Loading ${state.entries.length.toLocaleString()} items…` : state.truncated ? 'Folder listing was limited. Refresh or narrow the location.' : state.watchError ? `Live updates unavailable: ${state.watchError}` : 'Ready';
-    ui.count.textContent = `${shown.toLocaleString()} item${shown === 1 ? '' : 's'}${ui.filter.value.trim() ? ' shown' : ''}`;
+    const filtered = ui.filter.value.trim() || state.filters.from || state.filters.to || state.filters.kind || state.filters.content;
+    ui.count.textContent = `${shown.toLocaleString()} item${shown === 1 ? '' : 's'}${filtered ? ' shown' : ''}`;
     if (state.currentPath) ui.subtitle.textContent = `${shown.toLocaleString()} item${shown === 1 ? '' : 's'}${state.loading ? ' loading' : ''}`;
     updateCommandState();
   }
   function updateCommandState() {
-    const selected = state.entries.filter(entry => state.selectedPaths.includes(entry.path) && !entry.error);
+    const selected = availableEntries().filter(entry => state.selectedPaths.includes(entry.path) && !entry.error);
     ui.newFolder.disabled = !state.currentPath || state.loading;
     ui.commandCopy.disabled = selected.length === 0;
     ui.commandPaste.disabled = !state.currentPath || !state.clipboardEntries.length;
@@ -828,7 +970,7 @@
       ui.details.replaceChildren();
       const box = document.createElement('div'); box.className = 'detail-placeholder'; box.setAttribute('aria-hidden', 'true'); box.textContent = '◇';
       const text = document.createElement('p'); text.textContent = 'Select a file or folder to see its details.';
-      ui.details.append(box, text); return;
+      ui.details.append(box, text); ui.filePreview.textContent = 'Select one item to preview it inside Sorlo.'; return;
     }
     ui.details.replaceChildren();
     const icon = document.createElement('div'); icon.className = `detail-icon ${iconOf(entry)}`; icon.setAttribute('aria-hidden', 'true'); setEntryIcon(icon, entry);
@@ -837,6 +979,8 @@
     const fields = [['Type', kindOf(entry)], ['Size', entry.isDirectory ? 'Calculating…' : formatSize(entry.size)], ['Modified', formatDate(entry.modified)], ['Path', entry.path], ['Link', entry.isSymlink ? 'Yes' : 'No']];
     let sizeValue;
     if (entry.error) fields.push(['Error', errorText(entry.error)]);
+    if (state.favorites.has(entry.path)) fields.push(['Favorite', '★ Starred']);
+    const viewed = state.interactions[entry.path]; if (viewed) fields.push(['Last viewed in Sorlo', formatDate(viewed)]);
     for (const [label, value] of fields) {
       const dt = document.createElement('dt'); dt.textContent = label;
       const dd = document.createElement('dd'); dd.textContent = value;
@@ -844,6 +988,7 @@
       dl.append(dt, dd);
     }
     ui.details.append(icon, title, dl);
+    void renderFilePreview(entry);
     if (!entry.isDirectory || paneMode) return;
 
     const rename = document.createElement('button');
@@ -889,6 +1034,117 @@
       }
     }, 200);
   }
+  function renderPreviewData(container, preview) {
+    container.replaceChildren();
+    if (!preview) { container.textContent = 'Preview unavailable.'; return; }
+    const addHeader = (label, note) => {
+      const header = document.createElement('div'); header.className = 'preview-format-row';
+      const badge = document.createElement('span'); badge.className = 'preview-format-badge'; badge.textContent = label;
+      const detail = document.createElement('span'); detail.textContent = note || 'Local read-only preview';
+      header.append(badge, detail); container.append(header);
+    };
+    const addPlatformThumbnail = (dataUrl, alt) => {
+      if (!dataUrl) return false;
+      const frame = document.createElement('div'); frame.className = 'document-thumbnail';
+      const image = document.createElement('img'); image.src = dataUrl; image.alt = alt; frame.append(image); container.append(frame); return true;
+    };
+    if (preview.type === 'text') {
+      addHeader('TEXT', preview.truncated ? 'First 1 MB · local read-only preview' : 'Local read-only preview');
+      const pre = document.createElement('pre'); pre.textContent = preview.text || ''; container.append(pre);
+      if (preview.truncated) { const note = document.createElement('p'); note.textContent = 'Preview limited to the first 1 MB.'; container.append(note); }
+    } else if (preview.type === 'image') {
+      addHeader(preview.format || 'IMAGE', preview.width && preview.height ? `${preview.width} × ${preview.height} pixels` : 'Local read-only preview');
+      const controls = document.createElement('div'); controls.className = 'preview-controls';
+      const zoomOut = document.createElement('button'); zoomOut.type = 'button'; zoomOut.textContent = '−'; zoomOut.setAttribute('aria-label', 'Zoom image out');
+      const reset = document.createElement('button'); reset.type = 'button'; reset.textContent = 'Fit'; reset.setAttribute('aria-label', 'Fit image to preview');
+      const zoomIn = document.createElement('button'); zoomIn.type = 'button'; zoomIn.textContent = '+'; zoomIn.setAttribute('aria-label', 'Zoom image in');
+      controls.append(zoomOut, reset, zoomIn); container.append(controls);
+      const stage = document.createElement('div'); stage.className = 'image-preview-stage';
+      const image = document.createElement('img'); image.src = preview.dataUrl; image.alt = 'Selected image preview'; stage.append(image); container.append(stage);
+      let zoom = 1;
+      const applyZoom = () => { image.style.width = zoom === 1 ? '' : `${Math.round(zoom * 100)}%`; image.style.maxWidth = zoom === 1 ? '100%' : 'none'; reset.textContent = zoom === 1 ? 'Fit' : `${Math.round(zoom * 100)}%`; };
+      zoomOut.addEventListener('click', () => { zoom = Math.max(.25, zoom - .25); applyZoom(); });
+      zoomIn.addEventListener('click', () => { zoom = Math.min(4, zoom + .25); applyZoom(); });
+      reset.addEventListener('click', () => { zoom = 1; applyZoom(); });
+    } else if (preview.type === 'video') {
+      addHeader(preview.format || 'VIDEO');
+      const video = document.createElement('video'); video.src = preview.dataUrl; video.controls = true; video.preload = 'metadata'; container.append(video);
+    } else if (preview.type === 'audio') {
+      addHeader(preview.format || 'AUDIO');
+      const audio = document.createElement('audio'); audio.src = preview.dataUrl; audio.controls = true; audio.preload = 'metadata'; container.append(audio);
+    } else if (preview.type === 'pdf') {
+      addHeader('PDF', 'Platform-generated first-page thumbnail · local and read-only');
+      if (!addPlatformThumbnail(preview.thumbnailDataUrl, 'First-page PDF thumbnail')) {
+        const message = document.createElement('p'); message.className = 'preview-message'; message.textContent = 'Sorlo recognized this PDF, but this system did not provide a safe first-page thumbnail. Use Open to view the complete document.'; container.append(message);
+      }
+      const note = document.createElement('p'); note.className = 'preview-fidelity'; note.textContent = 'This first implementation does not yet provide page navigation or text search.'; container.append(note);
+    } else if (preview.type === 'document') {
+      addHeader(preview.format, 'Reduced formatting · local read-only preview');
+      addPlatformThumbnail(preview.thumbnailDataUrl, `${preview.format} document thumbnail`);
+      if (preview.title || preview.author) { const meta = document.createElement('p'); meta.className = 'preview-document-meta'; meta.textContent = [preview.title, preview.author ? `by ${preview.author}` : ''].filter(Boolean).join(' · '); container.append(meta); }
+      const article = document.createElement('article'); article.className = 'document-text-preview'; article.textContent = preview.text || 'No extractable document text was found.'; container.append(article);
+      const note = document.createElement('p'); note.className = 'preview-fidelity'; note.textContent = `${preview.format} preview uses reduced formatting and disables active or remote content.${preview.truncated ? ' Extracted text was truncated.' : ''}`; container.append(note);
+    } else if (preview.type === 'presentation') {
+      addHeader(preview.format, `Reduced formatting · ${preview.slideCount} slide${preview.slideCount === 1 ? '' : 's'}`);
+      addPlatformThumbnail(preview.thumbnailDataUrl, 'Presentation first-slide thumbnail');
+      const slide = document.createElement('section'); slide.className = 'presentation-slide'; slide.setAttribute('aria-live', 'polite');
+      const controls = document.createElement('div'); controls.className = 'preview-controls presentation-controls';
+      const previous = document.createElement('button'); previous.type = 'button'; previous.textContent = '‹'; previous.setAttribute('aria-label', 'Previous slide');
+      const position = document.createElement('span');
+      const next = document.createElement('button'); next.type = 'button'; next.textContent = '›'; next.setAttribute('aria-label', 'Next slide');
+      let index = 0;
+      const renderSlide = () => { const current = preview.slides[index]; position.textContent = `Slide ${current.number} of ${preview.slideCount}`; slide.textContent = current.text; previous.disabled = index === 0; next.disabled = index === preview.slides.length - 1; };
+      previous.addEventListener('click', () => { if (index > 0) { index--; renderSlide(); } });
+      next.addEventListener('click', () => { if (index < preview.slides.length - 1) { index++; renderSlide(); } });
+      controls.append(previous, position, next); container.append(controls, slide); renderSlide();
+      const note = document.createElement('p'); note.className = 'preview-fidelity'; note.textContent = `Slide text is extracted locally. Animations, macros, embedded media, action links, and remote content do not run.${preview.truncated ? ' The bounded preview is incomplete.' : ''}`; container.append(note);
+    } else if (preview.type === 'folder') {
+      addHeader('FOLDER', 'Bounded local summary');
+      const intro = document.createElement('p'); intro.textContent = `${preview.folders || 0} folders and ${preview.files || 0} files in the preview sample${preview.limited ? ' (limited)' : ''}.`;
+      const list = document.createElement('ul'); list.className = 'folder-preview-list';
+      for (const item of (preview.entries || []).slice(0, 12)) { const li = document.createElement('li'); li.textContent = `${item.isDirectory ? 'Folder' : item.kind || 'File'} · ${item.name}`; list.append(li); }
+      container.append(intro, list);
+    } else {
+      addHeader(preview.format || (preview.type === 'error' ? 'PREVIEW ERROR' : 'UNSUPPORTED'));
+      const message = document.createElement('p'); message.className = 'preview-message'; message.textContent = preview.message || preview.reason || 'This file type does not have an in-app preview yet.'; container.append(message);
+    }
+  }
+  async function renderFilePreview(entry) {
+    const request = ++state.previewId; ui.filePreview.textContent = 'Loading local preview…';
+    try { const preview = await api.previewFile(entry.path); if (request === state.previewId) renderPreviewData(ui.filePreview, preview); }
+    catch (error) { if (request === state.previewId) ui.filePreview.textContent = errorText(error, 'Preview unavailable.'); }
+  }
+  function summaryFromPreview(entry, preview) {
+    if (preview.type === 'folder') {
+      const names = (preview.entries || []).slice(0, 6).map(item => item.name).join(', ');
+      return `${entry.name} contains ${preview.folders || 0} folders and ${preview.files || 0} files in the local preview${preview.limited ? ', which was limited' : ''}.${names ? ` Visible items include ${names}.` : ''}`;
+    }
+    if (preview.type === 'text') {
+      const clean = (preview.text || '').replace(/\s+/g, ' ').trim();
+      const excerpt = clean.slice(0, 420);
+      return excerpt ? `${entry.name} is a local ${kindOf(entry).toLocaleLowerCase()} file. Its opening text says: ${excerpt}${clean.length > excerpt.length ? '…' : ''}` : `${entry.name} is an empty or unreadable text file.`;
+    }
+    if (['image', 'video', 'audio'].includes(preview.type)) return `${entry.name} is a ${preview.type} file (${formatSize(entry.size)}), last modified ${formatDate(entry.modified)}. This local summary uses metadata only and does not perform visual or speech analysis.`;
+    if (preview.type === 'document') { const clean = (preview.text || '').replace(/\s+/g, ' ').trim(); return `${entry.name} is a ${preview.format} document shown locally with reduced formatting.${clean ? ` Its opening text says: ${clean.slice(0, 420)}${clean.length > 420 ? '…' : ''}` : ' No extractable text was found.'}`; }
+    if (preview.type === 'presentation') { const opening = preview.slides?.[0]?.text?.replace(/\s+/g, ' ').trim(); return `${entry.name} is a ${preview.format} presentation with ${preview.slideCount} slides. Sorlo extracted slide text locally with reduced formatting.${opening ? ` The first slide says: ${opening.slice(0, 320)}${opening.length > 320 ? '…' : ''}` : ''}`; }
+    if (preview.type === 'pdf') return `${entry.name} is a PDF (${formatSize(entry.size)}). Sorlo can show a local platform-generated first-page thumbnail, but page text analysis is not implemented yet.`;
+    if (preview.type === 'error') return `${entry.name} could not be previewed. ${preview.message}`;
+    return `${entry.name} is a ${kindOf(entry).toLocaleLowerCase()} item, ${formatSize(entry.size)}, last modified ${formatDate(entry.modified)}. ${preview.reason || 'No content summary is available for this format.'}`;
+  }
+  async function generateLocalSummary(entry, automatic = false) {
+    if (!entry) return;
+    ui.assistantSummary.textContent = automatic ? 'Creating a local summary…' : 'Refreshing local summary…';
+    try { const preview = await api.previewFile(entry.path); if (state.assistantEntry?.path === entry.path) ui.assistantSummary.textContent = summaryFromPreview(entry, preview); }
+    catch (error) { if (state.assistantEntry?.path === entry.path) ui.assistantSummary.textContent = errorText(error, 'A local summary could not be created.'); }
+  }
+  function updateAssistantEditor(entries) {
+    const entry = entries.length === 1 ? entries[0] : null; state.assistantEntry = entry;
+    ui.assistantNote.disabled = !entry; ui.saveNote.disabled = !entry; ui.generateSummary.disabled = !entry;
+    ui.assistantNote.value = entry ? state.notes[entry.path] || '' : '';
+    if (!entry) { ui.assistantSummary.textContent = entries.length > 1 ? 'Choose one item to create a summary.' : 'Select one item to create a summary.'; return; }
+    if (state.notes[entry.path]) ui.assistantSummary.textContent = 'A personal note is saved for this item. You can still generate a separate local summary.';
+    else void generateLocalSummary(entry, true);
+  }
   function showAssistantSelection(entries) {
     ui.selectionLabel.textContent = `SELECTED FILE${entries.length === 1 ? '' : 'S'} · ${entries.length}`;
     ui.assistantSelection.replaceChildren();
@@ -905,9 +1161,9 @@
     if (entries.length > 8) { const more = document.createElement('div'); more.className = 'selected-card-more'; more.textContent = `+${entries.length - 8} more`; ui.assistantSelection.append(more); }
   }
   function updateSelectionDetails() {
-    const selected = state.entries.filter(entry => state.selectedPaths.includes(entry.path));
+    const selected = availableEntries().filter(entry => state.selectedPaths.includes(entry.path));
     updateCommandState();
-    if (paneMode && document.hasFocus()) window.parent.postMessage({ type: 'morrow-pane-selection', entries: selected }, '*');
+    if (paneMode && document.hasFocus()) window.parent.postMessage({ type: 'morrow-pane-selection', entries: selected, folder: state.currentPath }, '*');
     if (!paneMode && document.hasFocus()) state.sharedSelectionFrame = null;
     renderSharedSelection(selected);
   }
@@ -916,8 +1172,12 @@
     const folders = selected.length - files;
     $('widget-selection').textContent = `${files.toLocaleString()} ${files === 1 ? 'file' : 'files'} selected${folders ? ` · ${folders.toLocaleString()} ${folders === 1 ? 'folder' : 'folders'}` : ''}`;
     clearTimeout(folderDetailsTimer);
+    state.previewId++;
+    chat?.selection(selected);
     showAssistantSelection(selected);
+    updateAssistantEditor(selected);
     if (selected.length <= 1) { showDetails(selected[0] || null); return; }
+    ui.filePreview.textContent = 'Select one item to preview it inside Sorlo.';
     ui.details.replaceChildren();
     const title = document.createElement('div'); title.className = 'multi-selection-title'; title.textContent = `${selected.length} items selected`;
     const size = selected.reduce((total, entry) => total + (Number(entry.size) || 0), 0);
@@ -925,14 +1185,16 @@
     ui.details.append(title, detail);
   }
   function showPane(pane) {
-    const assistant = pane === 'assistant';
-    ui.assistantView.classList.toggle('hidden', !assistant);
-    ui.assistantFooter.classList.toggle('hidden', !assistant);
-    ui.fileDetailsView.classList.toggle('hidden', assistant);
-    ui.assistantTab.classList.toggle('active', assistant);
-    ui.fileDetailsTab.classList.toggle('active', !assistant);
-    if (assistant) { ui.assistantTab.setAttribute('aria-current', 'page'); ui.fileDetailsTab.removeAttribute('aria-current'); }
-    else { ui.fileDetailsTab.setAttribute('aria-current', 'page'); ui.assistantTab.removeAttribute('aria-current'); }
+    const tabs = [[ui.assistantTab, 'assistant'], [$('assistant-notes-tab'), 'notes'], [ui.fileDetailsTab, 'details']];
+    $('ask-chat').hidden = pane !== 'assistant';
+    ui.assistantView.classList.toggle('hidden', pane !== 'notes');
+    ui.assistantFooter.classList.toggle('hidden', pane !== 'notes');
+    ui.fileDetailsView.classList.toggle('hidden', pane !== 'details');
+    for (const [tab, name] of tabs) {
+      tab.classList.toggle('active', pane === name);
+      if (pane === name) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
+    }
   }
   function revealDetails() {
     ui.workspace.classList.remove('details-hidden');
@@ -963,13 +1225,14 @@
       revealDetails();
     }
     const metrics = layoutMetrics();
-    const top = Math.floor(index / metrics.columns) * metrics.rowHeight, bottom = top + metrics.rowHeight;
+    const top = (metrics.treeOffset || 0) + Math.floor(index / metrics.columns) * metrics.rowHeight, bottom = top + metrics.rowHeight;
     if (top < ui.viewport.scrollTop) ui.viewport.scrollTop = top;
     else if (bottom > ui.viewport.scrollTop + ui.viewport.clientHeight) ui.viewport.scrollTop = bottom - ui.viewport.clientHeight;
     scheduleRender();
   }
   async function activate(entry) {
     if (!entry) return;
+    rememberInteraction(entry.path);
     try {
       const result = await api.openPath(entry.path);
       if (result?.directory) navigate(result.path || entry.path);
@@ -1014,6 +1277,7 @@
     newWindow.title = newWindow.disabled ? 'Available for folders' : '';
     openWith.disabled = entry.isDirectory;
     openWith.title = openWith.disabled ? 'Available for files' : '';
+    ui.favoriteLabel.textContent = state.favorites.has(entry.path) ? 'Remove from Favorites' : 'Add to Favorites';
     ui.contextSearch.value = ''; filterContextMenu();
     ui.contextMenu.hidden = false;
     ui.contextMenu.style.left = '0px'; ui.contextMenu.style.top = '0px';
@@ -1025,7 +1289,7 @@
   function openFolderMenu(x, y, keyboard = false) {
     if (!state.currentPath) return;
     closeContextMenu();
-    const selected = state.entries.filter(entry => state.selectedPaths.includes(entry.path));
+    const selected = availableEntries().filter(entry => state.selectedPaths.includes(entry.path));
     const copy = ui.folderMenu.querySelector('[data-folder-copy]');
     const paste = ui.folderMenu.querySelector('[data-folder-paste]');
     copy.disabled = selected.length === 0;
@@ -1180,10 +1444,12 @@
       } else if (action === 'copy-path') {
         await api.copyPath(entry.path); ui.status.textContent = `Copied path for “${entry.name}”.`;
       } else if (action === 'copy') {
-        const selected = state.entries.filter(candidate => state.selectedPaths.includes(candidate.path));
+        const selected = availableEntries().filter(candidate => state.selectedPaths.includes(candidate.path));
         copyEntries(selected.length ? selected : [entry]);
       } else if (action === 'rename') {
         openRename(entry);
+      } else if (action === 'favorite') {
+        toggleFavorite(entry);
       } else if (action === 'reveal') {
         await api.revealPath(entry.path); ui.status.textContent = `Revealed “${entry.name}”.`;
       } else if (action === 'add-task') openTaskPreview(entry);
@@ -1216,11 +1482,11 @@
       } catch { /* A failed watcher does not block browsing. */ }
       const cancel = api.scan(path, (event) => {
         if (generation !== state.generation || path !== state.currentPath) return;
-        if (event.type === 'start') { state.loading = true; rememberFolder(path); updateStatus(); updateEmpty(); }
+        if (event.type === 'start') { state.loading = true; rememberFolder(path); rememberInteraction(path); updateStatus(); updateEmpty(); }
         else if (event.type === 'chunk') { state.entries.push(...(event.entries || [])); if (!retainView) scheduleSort(); updateStatus(); }
         else if (event.type === 'end') {
           state.loading = false; state.total = event.total ?? state.entries.length; state.truncated = !!event.truncated;
-          clearTimeout(state.sortTimer); rebuildVisible();
+          clearTimeout(state.sortTimer); if (state.filters.content) void applyFilterControls(); else rebuildVisible();
           ui.viewport.scrollTop = state.pendingScrollTop || preservedScroll;
           state.pendingScrollTop = 0; scheduleRender();
           if (state.pendingSelectionPath) {
@@ -1246,10 +1512,23 @@
     ui.subtitle.textContent = 'Loading…'; ui.path.value = path;
     hidePathEditor();
     renderBreadcrumbs(path);
-    ui.filter.value = '';
+    state.treeChildren.clear(); state.treeExpanded.clear(); state.treeLoading.clear(); state.contentMatches = new Map();
+    ui.reviewStorage.hidden = !state.storagePaths.has(path);
+    syncFilterControls();
     updateNavigation();
     saveActiveTab(); renderTabs();
     scan(path);
+  }
+  function revealChatSource(file) {
+    const parent = parentPath(file);
+    if (!parent) return;
+    const index = state.currentPath === parent ? state.visible.findIndex(entry => entry.path === file) : -1;
+    if (index >= 0) selectIndex(index, true);
+    else {
+      state.pendingSelectionPath = file;
+      if (state.currentPath === parent) scan(parent, true);
+      else navigate(parent);
+    }
   }
   async function goToEnteredPath(path) {
     if (!path) return;
@@ -1267,10 +1546,31 @@
     ui.places.replaceChildren();
     let previousGroup = null;
     let storageList = null;
+    let favoritesRendered = false;
+    const appendFavorites = () => {
+      if (favoritesRendered) return; favoritesRendered = true;
+      const heading = document.createElement('div'); heading.className = 'place-group sorlo-favorites-heading'; heading.textContent = 'Sorlo Favorites'; ui.places.append(heading);
+      const favorites = [...state.favorites];
+      if (!favorites.length) { const empty = document.createElement('div'); empty.className = 'favorite-empty'; empty.textContent = 'Use the star beside any item'; ui.places.append(empty); }
+      for (const favorite of favorites.slice(0, 20)) {
+        const button = document.createElement('button'); button.type = 'button'; button.className = 'place favorite-place'; button.dataset.path = favorite; button.title = favorite;
+        const detail = state.favoriteDetails.get(favorite); const name = detail?.name || basename(favorite); const type = iconOf({ name, isDirectory: detail?.isDirectory, isSymlink: detail?.isSymlink });
+        const entry = { path: favorite, name, isDirectory: Boolean(detail?.isDirectory), isSymlink: Boolean(detail?.isSymlink), kind: detail?.kind || 'Favorite', size: null, modified: null, error: detail?.available === false ? 'This favorite is currently unavailable.' : undefined };
+        const icon = document.createElement('span'); icon.className = `favorite-type-icon file-icon ${type}`; icon.dataset.path = favorite; icon.append(makeIcon(type)); icon.setAttribute('aria-hidden', 'true');
+        if (detail?.available && !detail.isDirectory && !detail.isSymlink) applySystemIcon({ ...detail, error: null }, icon);
+        const label = document.createElement('span'); label.className = 'place-label'; label.textContent = name;
+        const star = document.createElement('span'); star.className = 'favorite-reference-star'; star.textContent = '★'; star.setAttribute('aria-hidden', 'true');
+        button.append(icon, label, star); button.setAttribute('aria-label', `${name}, ${detail?.kind || 'Favorite'}, Sorlo Favorite`);
+        button.addEventListener('click', () => { void activate(entry); });
+        button.addEventListener('contextmenu', event => { event.preventDefault(); openContextMenu(entry, event.clientX, event.clientY); });
+        ui.places.append(button);
+      }
+    };
     for (const place of places) {
       if (!place?.path) continue;
       const group = place.group || 'Locations';
       if (group !== previousGroup) {
+        if (previousGroup === 'This computer') appendFavorites();
         if (group === 'Storage') {
           const section = document.createElement('section'); section.className = 'storage-section';
           const heading = document.createElement('button'); heading.type = 'button'; heading.className = 'storage-heading'; heading.setAttribute('aria-expanded', String(state.storageExpanded));
@@ -1284,6 +1584,7 @@
         previousGroup = group;
       }
       const isStorage = group === 'Storage';
+      if (isStorage) state.storagePaths.add(place.path);
       const button = document.createElement('button'); button.type = 'button'; button.className = `place${isStorage ? ' storage-place' : ''}`; button.dataset.path = place.path; button.title = place.path;
       const icon = document.createElement('span'); icon.className = `place-icon ${place.icon || 'folder'}`; icon.setAttribute('aria-hidden', 'true');
       icon.append(makeIcon(['home', 'desktop', 'documents', 'downloads', 'pictures', 'music', 'videos', 'drive'].includes(place.icon) ? place.icon : 'folder'));
@@ -1298,6 +1599,7 @@
       }
       button.addEventListener('click', () => navigate(place.path)); (storageList || ui.places).append(button);
     }
+    appendFavorites();
   }
 
   function removeTabInsertPreview() {
@@ -1423,7 +1725,7 @@
       ui.rows.querySelectorAll('.file-row.selected').forEach(item => { item.classList.remove('selected'); item.setAttribute('aria-selected', 'false'); });
       row.classList.add('selected'); row.setAttribute('aria-selected', 'true'); updateSelectionDetails(); saveActiveTab();
     }
-    state.dragEntries = state.entries.filter(item => state.selectedPaths.includes(item.path)).map(item => ({ path: item.path, name: item.name, isDirectory: item.isDirectory, isSymlink: item.isSymlink }));
+    state.dragEntries = availableEntries().filter(item => state.selectedPaths.includes(item.path)).map(item => ({ path: item.path, name: item.name, isDirectory: item.isDirectory, isSymlink: item.isSymlink }));
     state.draggedPrimary = { path: entry.path, name: entry.name, isDirectory: entry.isDirectory, isSymlink: entry.isSymlink };
     state.internalDragActive = true; state.dragSourceRow = row; state.internalDrop = null;
     row.classList.add('dragging'); ui.viewport.classList.add('internal-dragging'); createDragGhost(state.dragEntries, row, event);
@@ -1597,6 +1899,7 @@
     event.preventDefault(); ui.navigationInput.focus();
   });
   ui.assistantTab.addEventListener('click', () => showPane('assistant'));
+  $('assistant-notes-tab').addEventListener('click', () => showPane('notes'));
   ui.fileDetailsTab.addEventListener('click', () => showPane('details'));
   const sidebarToggle = $('toggle-sidebar');
   sidebarToggle.addEventListener('click', () => {
@@ -1663,9 +1966,64 @@
   const stopAssistantResize = () => { resizingAssistant = false; document.body.classList.remove('resizing-pane'); };
   assistantResizer.addEventListener('pointerup', stopAssistantResize); assistantResizer.addEventListener('pointercancel', stopAssistantResize);
   assistantResizer.addEventListener('keydown', event => { if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return; event.preventDefault(); const width = Number.parseInt(getComputedStyle(ui.workspace).getPropertyValue('--details-width'), 10) || 336; setDetailsWidth(event.key === 'Home' ? 240 : event.key === 'End' ? window.innerWidth * .55 : width + (event.key === 'ArrowLeft' ? 16 : -16)); });
-  ui.filter.addEventListener('input', () => { ui.viewport.scrollTop = 0; scheduleSort(true); });
+  ui.filter.addEventListener('input', () => {
+    ui.viewport.scrollTop = 0; syncFilterControls(); saveActiveTab(); clearTimeout(state.contentSearchTimer);
+    if (state.searchContents) state.contentSearchTimer = setTimeout(() => { void applyFilterControls(); }, 280); else scheduleSort(true);
+  });
+  ui.searchContents.addEventListener('click', () => {
+    state.searchContents = !state.searchContents; state.contentMatches = new Map(); state.filters.content = '';
+    syncFilterControls(); saveActiveTab();
+    if (state.searchContents && ui.filter.value.trim()) void applyFilterControls(); else rebuildVisible();
+    ui.filter.focus();
+  });
+  ui.clearSearch.addEventListener('click', clearAllFilters);
+  ui.clearFilters.addEventListener('click', clearAllFilters);
+  ui.toggleFilters.addEventListener('click', () => { const open = ui.filterPanel.hidden; ui.filterPanel.hidden = !open; ui.toggleFilters.setAttribute('aria-expanded', String(open)); ui.toggleFilters.title = open ? 'Hide filters' : 'Show filters'; if (open) ui.filterFrom.focus(); });
+  ui.applyFilters.addEventListener('click', () => { void applyFilterControls(); });
+  ui.filterPanel.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target instanceof HTMLInputElement) { event.preventDefault(); void applyFilterControls(); } });
+  ui.saveNote.addEventListener('click', () => {
+    const entry = state.assistantEntry; if (!entry) return;
+    const note = ui.assistantNote.value.trim(); if (note) state.notes[entry.path] = note; else delete state.notes[entry.path];
+    try { localStorage.setItem('sorlo.notes', JSON.stringify(state.notes)); } catch { /* Notes remain local and best effort. */ }
+    ui.assistantSummary.textContent = note ? 'Personal note saved locally.' : 'Note removed. A local summary can be generated instead.';
+  });
+  ui.generateSummary.addEventListener('click', () => { void generateLocalSummary(state.assistantEntry); });
+  async function reviewStorage() {
+    if (!state.currentPath) return;
+    ui.storageModal.hidden = false; ui.storageResults.textContent = 'Scanning locally…'; ui.storageSummary.textContent = `Reviewing ${state.currentPath}. Nothing will be deleted or moved.`;
+    try {
+      const result = await api.analyzeStorage(state.currentPath); ui.storageResults.replaceChildren();
+      for (const file of result.files) {
+        const row = document.createElement('button'); row.type = 'button'; row.className = 'storage-result'; row.title = 'Show this file in its folder';
+        const name = document.createElement('span'); name.className = 'storage-result-name'; name.textContent = file.name;
+        const pathText = document.createElement('small'); pathText.className = 'storage-result-path'; pathText.textContent = file.path; name.append(pathText);
+        const size = document.createElement('span'); size.className = 'storage-result-meta'; size.textContent = formatSize(file.size);
+        const date = document.createElement('span'); date.className = 'storage-result-meta'; date.textContent = state.interactions[file.path] ? `Viewed ${formatDate(state.interactions[file.path])}` : `Modified ${formatDate(file.modified)}`;
+        row.append(name, size, date); row.addEventListener('click', () => { const parent = parentPath(file.path); if (parent) { state.pendingSelectionPath = file.path; navigate(parent); } ui.storageModal.hidden = true; }); ui.storageResults.append(row);
+      }
+      if (!result.files.length) ui.storageResults.textContent = 'No readable files were found in the bounded scan.';
+      ui.storageSummary.textContent = `${result.inspected.toLocaleString()} items inspected locally${result.denied ? ` · ${result.denied} inaccessible` : ''}${result.limited ? ' · scan limit reached' : ''}. Listed largest first; review only—nothing is selected for deletion.`;
+    } catch (error) { ui.storageResults.textContent = errorText(error, 'Storage analysis failed.'); }
+  }
+  ui.reviewStorage.addEventListener('click', () => { void reviewStorage(); });
+  ui.closeStorage.addEventListener('click', () => { ui.storageModal.hidden = true; });
+  ui.storageModal.addEventListener('pointerdown', event => { if (event.target === ui.storageModal) ui.storageModal.hidden = true; });
+  function showTooltip(target) {
+    const text = target?.getAttribute?.('title') || target?.getAttribute?.('aria-label'); if (!text || target.disabled) return;
+    const rect = target.getBoundingClientRect(); ui.tooltip.textContent = text; ui.tooltip.hidden = false;
+    const tip = ui.tooltip.getBoundingClientRect(); ui.tooltip.style.left = `${Math.max(6, Math.min(window.innerWidth - tip.width - 6, rect.left + rect.width / 2 - tip.width / 2))}px`; ui.tooltip.style.top = `${Math.min(window.innerHeight - tip.height - 6, rect.bottom + 6)}px`;
+  }
+  function hideTooltip() { ui.tooltip.hidden = true; }
+  document.addEventListener('pointerover', event => { const target = event.target.closest('button[title]'); if (target) showTooltip(target); });
+  document.addEventListener('pointerout', event => { if (event.target.closest?.('button[title]')) hideTooltip(); });
+  document.addEventListener('focusin', event => { const target = event.target.closest?.('button[title]'); if (target) showTooltip(target); });
+  document.addEventListener('focusout', hideTooltip);
   ui.viewport.addEventListener('scroll', () => { closeContextMenu(); scheduleRender(); }, { passive: true });
   ui.rows.addEventListener('click', (event) => {
+    const favorite = event.target.closest('.favorite-toggle');
+    if (favorite) { event.preventDefault(); event.stopPropagation(); void toggleFavorite(state.visible.find(entry => entry.path === favorite.dataset.favoritePath)); return; }
+    const treeToggle = event.target.closest('.tree-toggle');
+    if (treeToggle) { event.preventDefault(); event.stopPropagation(); void toggleTreeEntry(state.visible.find(entry => entry.path === treeToggle.dataset.treePath)); return; }
     if (Date.now() < state.suppressRowClickUntil) { state.suppressRowClickUntil = 0; event.preventDefault(); return; }
     const row = event.target.closest('.file-row');
     if (row) selectIndex(Number(row.dataset.index), true, { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey, additive: event.shiftKey && (event.ctrlKey || event.metaKey) });
@@ -1677,9 +2035,10 @@
     updateSelectionDetails(); saveActiveTab(); scheduleRender();
   });
   ui.rows.addEventListener('dblclick', (event) => {
+    if (event.target.closest('.favorite-toggle, .tree-toggle')) return;
     if (Date.now() < state.suppressDblClickUntil) return;
     const row = event.target.closest('.file-row');
-    if (row) activate(state.entries.find(entry => entry.path === row.dataset.path));
+    if (row) activate(state.visible.find(entry => entry.path === row.dataset.path));
   });
   ui.rows.addEventListener('contextmenu', (event) => {
     const row = event.target.closest('.file-row');
@@ -1695,6 +2054,7 @@
     event.preventDefault(); openFolderMenu(event.clientX, event.clientY);
   });
   ui.rows.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('.favorite-toggle, .tree-toggle')) return;
     const row = event.target.closest('.file-row');
     const entry = row ? state.entries.find(item => item.path === row.dataset.path) : null;
     if (event.button !== 0 || !row || !entry || entry.error) return;
@@ -1743,7 +2103,7 @@
       row.classList.add('selected'); row.setAttribute('aria-selected', 'true');
       updateSelectionDetails(); saveActiveTab();
     }
-    state.dragEntries = state.entries.filter(item => state.selectedPaths.includes(item.path)).map(item => ({ path: item.path, name: item.name, isDirectory: item.isDirectory, isSymlink: item.isSymlink }));
+    state.dragEntries = availableEntries().filter(item => state.selectedPaths.includes(item.path)).map(item => ({ path: item.path, name: item.name, isDirectory: item.isDirectory, isSymlink: item.isSymlink }));
     state.draggedPrimary = { path: entry.path, name: entry.name, isDirectory: entry.isDirectory, isSymlink: entry.isSymlink };
     event.dataTransfer.effectAllowed = 'all';
     event.dataTransfer.setData('application/x-morrow-entry', JSON.stringify(state.dragEntries));
@@ -1899,6 +2259,9 @@
       openRename(state.entries.find(entry => entry.path === message.path));
       return;
     }
+    if (paneMode && event.source === window.parent && message?.type === 'morrow-ask-reveal' && typeof message.file === 'string') {
+      revealChatSource(message.file); return;
+    }
     if (paneMode && event.source === window.parent && message?.type === 'morrow-import-tab' && typeof message.tab?.path === 'string' && Array.isArray(message.tab.history)) {
       const tab = { ...message.tab, id: `tab-${state.nextTabId++}`, history: message.tab.history.slice(), selectedPaths: Array.isArray(message.tab.selectedPaths) ? message.tab.selectedPaths.slice() : [] };
       state.tabs = [tab]; state.activeTabId = null; renderTabs(); switchTab(tab.id); return;
@@ -1919,6 +2282,7 @@
     if (trustedFrame && ['morrow-pane-selection', 'morrow-show-details'].includes(event.data?.type) && Array.isArray(event.data.entries)) {
       const entries = event.data.entries.filter(entry => typeof entry?.path === 'string' && typeof entry.name === 'string').slice(0, 500);
       state.sharedSelectionFrame = event.source;
+      state.sharedSearchFolder = typeof event.data.folder === 'string' ? event.data.folder : null;
       renderSharedSelection(entries);
       if (event.data.type === 'morrow-show-details' || (entries.length === 1 && entries[0].isDirectory)) revealDetails();
       return;
@@ -1989,9 +2353,9 @@
   document.querySelector('[data-sort="name"]').setAttribute('aria-pressed', 'true');
   document.querySelector('[data-sort="name"]').querySelector('.sort-mark').textContent = '↑';
   ui.newFolder.addEventListener('click', openNewFolder);
-  ui.commandCopy.addEventListener('click', () => copyEntries(state.entries.filter(entry => state.selectedPaths.includes(entry.path))));
+  ui.commandCopy.addEventListener('click', () => copyEntries(availableEntries().filter(entry => state.selectedPaths.includes(entry.path))));
   ui.commandPaste.addEventListener('click', () => { void pasteIntoCurrentFolder(); });
-  ui.commandRename.addEventListener('click', () => openRename(state.entries.find(entry => entry.path === state.selectedPaths[0])));
+  ui.commandRename.addEventListener('click', () => openRename(availableEntries().find(entry => entry.path === state.selectedPaths[0])));
   ui.commandRefresh.addEventListener('click', () => ui.refresh.click());
   ui.commandDetails.addEventListener('click', () => ui.toggleDetails.click());
   ui.toggleSplit.addEventListener('click', () => setSplitOpen(!state.splitOpen));
@@ -2046,7 +2410,7 @@
     if (!action) return;
     if (action === 'layout') { openLayoutMenu(event.target.closest('[data-folder-action]')); return; }
     closeContextMenu();
-    if (action === 'copy') copyEntries(state.entries.filter(entry => state.selectedPaths.includes(entry.path)));
+    if (action === 'copy') copyEntries(availableEntries().filter(entry => state.selectedPaths.includes(entry.path)));
     else if (action === 'paste') void pasteIntoCurrentFolder();
     else if (action === 'copy-path') void api.copyPath(state.currentPath).then(() => { ui.status.textContent = 'Copied current folder path.'; }).catch(error => { state.error = errorText(error); updateStatus(); });
     else if (action === 'refresh') ui.refresh.click();
@@ -2161,11 +2525,11 @@
     const mod = isMac ? event.metaKey : event.ctrlKey;
     const editable = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
     if (!editable && mod && !event.shiftKey && event.key.toLowerCase() === 'c') {
-      const selected = state.entries.filter(entry => state.selectedPaths.includes(entry.path));
+      const selected = availableEntries().filter(entry => state.selectedPaths.includes(entry.path));
       if (selected.length) { event.preventDefault(); copyEntries(selected); }
     }
     if (!editable && mod && !event.shiftKey && event.key.toLowerCase() === 'v' && state.clipboardEntries.length) { event.preventDefault(); void pasteIntoCurrentFolder(); }
-    if (!editable && event.key === 'F2') { const entry = state.entries.find(candidate => candidate.path === state.selectedPath); if (entry) { event.preventDefault(); openRename(entry); } }
+    if (!editable && event.key === 'F2') { const entry = availableEntries().find(candidate => candidate.path === state.selectedPath); if (entry) { event.preventDefault(); openRename(entry); } }
     if (mod && event.key.toLowerCase() === 'l') { event.preventDefault(); showPathEditor(); }
     if (mod && event.key.toLowerCase() === 'f') { event.preventDefault(); ui.filter.focus(); }
     if ((isMac && event.metaKey && event.shiftKey && event.key.toLowerCase() === 'g') || (!isMac && event.ctrlKey && event.key.toLowerCase() === 'g')) { event.preventDefault(); openNavigation(); }
@@ -2229,17 +2593,32 @@
     if (state.internalDragActive) finishInternalDrag({ pointerId: state.pointerCandidate?.pointerId }, true);
   });
   window.addEventListener('focus', () => { void refreshDrives(); });
-  window.addEventListener('beforeunload', () => { cancelCurrent(); paneChannel?.close(); });
+  favoritesChannel?.addEventListener('message', event => applyFavorites(event.data));
+  window.addEventListener('beforeunload', () => { cancelCurrent(); paneChannel?.close(); favoritesChannel?.close(); });
   if (window.innerWidth <= 800) { ui.workspace.classList.add('details-hidden'); ui.toggleDetails.setAttribute('aria-expanded', 'false'); }
   syncAssistantRail();
 
   if (!api) { state.error = 'Desktop file access is unavailable.'; updateStatus(); updateEmpty(); return; }
+  if (!paneMode && window.askSorlo) {
+    chat = window.mountAskSorlo({
+      folder: () => (state.sharedSelectionFrame && state.sharedSearchFolder) || state.currentPath,
+      reveal: file => {
+        const frame = ui.primaryBrowser.hidden && ui.workspace.querySelector('.pane-frame');
+        if (frame) frame.contentWindow.postMessage({ type: 'morrow-ask-reveal', file }, '*');
+        else revealChatSource(file);
+      }
+    });
+  }
   Promise.resolve(api.getPlaces()).then((data) => {
     state.home = data.home || '';
     state.separator = data.separator || '/';
     ui.revealLabel.textContent = data.platform === 'darwin' ? 'Reveal in Finder' : 'Show in File Explorer';
     basePlaces = data.places || [];
     renderPlaces(basePlaces);
+    void Promise.resolve(legacyFavorites.length ? api.importFavorites(legacyFavorites) : api.getFavorites()).then(favorites => {
+      applyFavorites(favorites);
+      try { localStorage.removeItem('sorlo.favorites'); } catch { /* Migration cleanup is optional. */ }
+    }).catch(error => { state.error = errorText(error, 'Sorlo Favorites could not be loaded.'); updateStatus(); });
     const launchPath = new URLSearchParams(window.location.search).get('path');
     createTab(launchPath || state.home || data.places?.[0]?.path, true);
     void refreshDrives(true);

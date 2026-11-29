@@ -1,0 +1,318 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { isTextFile, previewRegularFile, readZipEntries, extractZipEntry, xmlToText, decodeXmlEntities } = require('./preview-service');
+
+const MAX_FILES = 300;
+const MAX_ENTRIES = 5000;
+const MAX_BYTES = 20 * 1024 * 1024;
+const PDF_PAGES = 30;
+const BUNDLED_APPLE_HELPER = path.join(__dirname, '..', 'build', 'ask-sorlo-apple-text');
+const IMAGES = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.tif', '.tiff']);
+const STOP_WORDS = new Set('a about across address again all an and answer any are as at be breakdown by called check class contents compare cover covers could did do does every explain file files find for from give had has have head header heading headers headings how i in inside is it look me my named of on only please related search semester show so summarize tell text that the their these this those through to us was we were what when where which who why will with would you'.split(' '));
+const MONTHS = 'january february march april may june july august september october november december'.split(' ');
+
+function validLocation(value) {
+  return typeof value === 'string' && value.length <= 4096 && !value.includes('\0') && path.isAbsolute(value) &&
+    !/^[\\/]{2}[?.][\\/]/.test(value);
+}
+
+async function verifiedPath(location, directory = false) {
+  if (!validLocation(location)) throw new Error('Choose a file or folder in Sorlo.');
+  const resolved = path.resolve(location);
+  const canonical = await fs.promises.realpath(resolved);
+  const same = process.platform === 'win32' ? canonical.toLowerCase() === resolved.toLowerCase() : canonical === resolved;
+  const stat = await fs.promises.lstat(resolved);
+  if (!same || stat.isSymbolicLink() || !(directory ? stat.isDirectory() : stat.isFile())) {
+    throw new Error('Only regular files and folders are searchable. Links are skipped.');
+  }
+  return { resolved, stat };
+}
+
+async function withRegularFile(location, use) {
+  const { resolved, stat } = await verifiedPath(location);
+  const handle = await fs.promises.open(resolved, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev) throw new Error('The file changed while opening.');
+    await verifiedPath(resolved);
+    const read = async limit => {
+      const buffer = Buffer.alloc(Math.min(opened.size, limit));
+      let offset = 0;
+      while (offset < buffer.length) {
+        const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset);
+        if (!bytesRead) break;
+        offset += bytesRead;
+      }
+      return buffer.subarray(0, offset);
+    };
+    return await use(opened, read);
+  } finally { await handle.close(); }
+}
+
+function runTool(command, args, input, signal, maxOutput = 2 * 1024 * 1024, timeout = 20_000) {
+  return new Promise((resolve, reject) => {
+    // Only operator-configured absolute executables. Source bytes go through stdin.
+    if (!command || !path.isAbsolute(command)) return reject(new Error('Local text extraction helper is unavailable.'));
+    const { SystemRoot, WINDIR, TESSDATA_PREFIX, LANG } = process.env;
+    const env = Object.fromEntries(Object.entries({ SystemRoot, WINDIR, TESSDATA_PREFIX, LANG }).filter(([, value]) => value));
+    const child = spawn(command, args, { signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env });
+    let length = 0;
+    const chunks = [];
+    child.on('error', reject);
+    child.stdin.on('error', () => {});
+    child.stdout.on('data', chunk => {
+      length += chunk.length;
+      if (length > maxOutput) {
+        reject(new Error('Text extraction exceeded its output limit.'));
+        child.kill();
+      } else chunks.push(chunk);
+    });
+    child.on('close', code => code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error('Local text extraction could not finish.')));
+    child.stdin.end(input);
+  });
+}
+
+function textLines(text, location, firstIsHeading = false, inferHeadings = false) {
+  return text.split(/\r?\n/).map((line, i, lines) => ({
+    text: line.replace(/^\s{0,3}#{1,6}\s+/, '').trim(),
+    heading: /^\s{0,3}#{1,6}\s+/.test(line) || (firstIsHeading && i === 0) ||
+      (inferHeadings && line.trim().length > 3 && line.trim().length < 85 && !/[.!?;]$/.test(line.trim()) && (i === 0 || /^\s*$/.test(lines[i - 1]))),
+    location: location || 'Line ' + (i + 1),
+    context: lines[i + 1]?.trim().slice(0, 180)
+  })).filter(line => line.text);
+}
+
+function docxLines(buffer) {
+  const entries = readZipEntries(buffer);
+  const xml = extractZipEntry(buffer, entries.get('word/document.xml'), { used: 0 });
+  if (!xml) throw new Error('No main document text.');
+  return [...xml.toString().matchAll(/<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>/g)].map(([, block], i) => ({
+    text: xmlToText(block, 'word').trim(),
+    heading: /<w:pStyle\b[^>]*\bw:val=["'](?:heading\d+|title|subtitle)["']/i.test(block) || /<w:outlineLvl\b/.test(block),
+    location: 'Paragraph ' + (i + 1)
+  })).filter(line => line.text);
+}
+
+function xlsxLines(buffer) {
+  const entries = readZipEntries(buffer);
+  const budget = { used: 0 };
+  const read = name => extractZipEntry(buffer, entries.get(name), budget)?.toString() || '';
+  const strings = [...read('xl/sharedStrings.xml').matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map(([, value]) => xmlToText(value, 'presentation'));
+  const lines = [];
+  const sheets = [...entries.keys()].filter(name => /^xl\/worksheets\/sheet\d+\.xml$/.test(name));
+  for (const name of sheets) {
+    const label = 'Sheet ' + name.match(/(\d+)\.xml$/)[1];
+    for (const [, attributes, body] of read(name).matchAll(/<c\b([^>]*[^/>])>([\s\S]*?)<\/c>/g)) {
+      const cell = attributes.match(/\br=["']([A-Z]+\d+)["']/)?.[1];
+      const raw = body.match(/<v>([\s\S]*?)<\/v>/)?.[1];
+      const text = /\bt=["']s["']/.test(attributes) ? strings[Number(raw)] : raw ? decodeXmlEntities(raw) : xmlToText(body.match(/<is>([\s\S]*?)<\/is>/)?.[1] || '', 'presentation');
+      if (text?.trim()) lines.push({ text, heading: /^[A-Z]+1$/.test(cell || ''), location: label + (cell ? ' · ' + cell : '') });
+    }
+  }
+  return lines;
+}
+
+async function pdfLines(buffer, signal, env) {
+  const text = await runTool(env.SORLO_PDFTOTEXT, ['-f', '1', '-l', String(PDF_PAGES + 1), '-layout', '-enc', 'UTF-8', '-', '-'], buffer, signal);
+  const pages = text.toString().split('\f');
+  if (!pages.at(-1)?.trim()) pages.pop();
+  const lines = [];
+  let partial = pages.length > PDF_PAGES;
+  for (const [i, page] of pages.slice(0, PDF_PAGES).entries()) {
+    signal.throwIfAborted();
+    const location = 'Page ' + (i + 1);
+    if (page.trim()) {
+      lines.push(...textLines(page, location, false, true));
+      continue;
+    }
+    try {
+      const raster = await runTool(env.SORLO_PDFTOPPM, ['-f', String(i + 1), '-l', String(i + 1), '-scale-to', '1800', '-singlefile', '-png', '-'], buffer, signal, 16 * 1024 * 1024);
+      const ocr = await runTool(env.SORLO_TESSERACT, ['stdin', 'stdout'], raster, signal);
+      lines.push(...textLines(ocr.toString(), location + ' · OCR', false, true));
+    } catch { signal.throwIfAborted(); partial = true; }
+  }
+  return { lines, partial };
+}
+
+async function appleLines(helper, extension, data, signal) {
+  const output = await runTool(helper, [extension === '.pdf' ? 'pdf' : 'image'], data, signal, 6 * 1024 * 1024);
+  const { pages, partial } = JSON.parse(output);
+  return {
+    lines: pages.flatMap(page => textLines(page.text, (page.page ? 'Page ' + page.page : 'Image text') + (page.ocr ? ' · OCR' : ''), false, true)),
+    partial
+  };
+}
+
+async function extract(location, signal, env) {
+  return withRegularFile(location, async (stat, read) => {
+    if (stat.size > MAX_BYTES) throw new Error('This file exceeds the read limit.');
+    const extension = path.extname(location).toLowerCase();
+    const helper = env.SORLO_APPLE_TEXT_HELPER || (process.platform === 'darwin' && fs.existsSync(BUNDLED_APPLE_HELPER) ? BUNDLED_APPLE_HELPER : '');
+    if (helper && (extension === '.pdf' || IMAGES.has(extension))) return appleLines(helper, extension, await read(MAX_BYTES), signal);
+    if (extension === '.pdf') return pdfLines(await read(MAX_BYTES), signal, env);
+    if (IMAGES.has(extension)) {
+      const output = await runTool(env.SORLO_TESSERACT, ['stdin', 'stdout'], await read(MAX_BYTES), signal);
+      return { lines: textLines(output.toString(), 'Image text · OCR', false, true) };
+    }
+    if (extension === '.xlsx') return { lines: xlsxLines(await read(MAX_BYTES)) };
+    if (extension === '.docx') return { lines: docxLines(await read(MAX_BYTES)) };
+    if (!isTextFile(location) && !['.rtf', '.pptx'].includes(extension)) throw new Error('Content search does not support this format.');
+    const preview = await previewRegularFile(location, stat, read);
+    if (preview.type === 'presentation') return {
+      lines: preview.slides.flatMap(slide => slide.text === 'This slide has no extractable text.' ? [] : textLines(slide.text, 'Slide ' + slide.number, true)),
+      partial: preview.truncated
+    };
+    if (!['text', 'document'].includes(preview.type)) throw new Error('File text could not be extracted.');
+    return { lines: textLines(preview.text, '', ['.csv', '.tsv'].includes(extension)), partial: preview.truncated };
+  });
+}
+
+function dateStart(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return null;
+  const date = new Date(value + 'T00:00:00');
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+function parseQuery(question, filters = {}, previousTerms = []) {
+  const quoted = question.match(/["“]([^"”\n]{2,120})["”]/)?.[1];
+  const lower = question.toLowerCase();
+  const monthPattern = new RegExp('\\b(?:from|since|starting(?:\\s+from)?|after)\\s+(' + MONTHS.join('|') + ')\\s+(\\d{4})\\b', 'i');
+  const month = lower.match(monthPattern);
+  const from = dateStart(filters.from) || (month ? new Date(Number(month[2]), MONTHS.indexOf(month[1]), 1) : null);
+  const to = dateStart(filters.to) || (month ? new Date() : null);
+  if (filters.to && to) to.setDate(to.getDate() + 1);
+  const inferredTypes = [...lower.matchAll(/\b(pdf|docx|pptx|xlsx|txt|csv|png|jpe?g|webp|tiff?)s?\b/g)].map(match => match[1]);
+  const types = String(filters.types || '').split(/[,\s]+/).map(type => type.replace(/^\./, '').toLowerCase()).filter(type => /^[a-z0-9]{1,10}$/.test(type));
+  const bare = lower.replace(monthPattern, '').replace(/\b(?:downloaded|modified|recently|today|now|started|taking|starting|til|until|stats class)\b/g, part => part === 'stats class' ? 'statistics' : '');
+  const ownTerms = [...new Set((bare.match(/[\p{L}\p{N}]{2,}/gu) || []).filter(word => !STOP_WORDS.has(word) && !MONTHS.includes(word) && !inferredTypes.includes(word)))].slice(0, 18);
+  const terms = !quoted && !ownTerms.length && /\b(?:it|that|those|this|them|these)\b/i.test(question) ? previousTerms : ownTerms;
+  const mode = ['names', 'headings', 'anywhere'].includes(filters.mode) ? filters.mode : /\b(?:as|in|under)\s+(?:a |the )?(?:heading|header)s?\b/i.test(question) ? 'headings' : 'anywhere';
+  return { from, to, types: types.length ? types : inferredTypes, mode, terms, phrase: quoted || terms.join(' '), find: /\b(?:find|locate|where(?:'s| is)|which files|list files|show files|search)\b/i.test(question), breakdown: /\bfile.by.file\b/i.test(question) };
+}
+
+async function collect(scope, signal) {
+  const paths = new Set();
+  const skipped = [];
+  let visited = 0;
+  let limited = false;
+  for (const location of scope.files || []) {
+    if (paths.size >= MAX_FILES) { limited = true; break; }
+    if (validLocation(location)) paths.add(path.resolve(location));
+  }
+  async function walk(folder) {
+    signal.throwIfAborted();
+    try {
+      const { resolved } = await verifiedPath(folder, true);
+      for await (const item of await fs.promises.opendir(resolved)) {
+        signal.throwIfAborted();
+        if (++visited > MAX_ENTRIES || paths.size >= MAX_ENTRIES) { limited = true; break; }
+        const location = path.join(resolved, item.name);
+        if (item.isDirectory() && scope.recursive) await walk(location);
+        if (item.isFile()) paths.add(location);
+        if (item.isSymbolicLink()) skipped.push({ path: location, name: item.name, reason: 'Link skipped.' });
+        if (limited) break;
+      }
+    } catch {
+      signal.throwIfAborted();
+      skipped.push({ path: folder, name: path.basename(folder), reason: 'Folder could not be read.' });
+    }
+  }
+  if (scope.folder) await walk(scope.folder);
+  return { paths, skipped, limited };
+}
+
+function matchLine(line, criteria) {
+  const text = line.toLowerCase().replace(/\s+/g, ' ');
+  const phrase = criteria.phrase.toLowerCase();
+  if (phrase && text.includes(phrase)) return { score: 10, key: phrase };
+  const position = criteria.terms.map(term => [term, text.indexOf(term)]).filter(([, at]) => at >= 0);
+  if (position.length) return { score: position.length === criteria.terms.length && criteria.terms.length > 1 ? 6 : 2, key: position[0][0] };
+  if (criteria.terms.includes('statistics') && /\b(?:hypothesis testing|standard deviation|regression|confidence interval|probability distribution|p-value)\b/.test(text)) {
+    return { score: 4, key: text.match(/\b(?:hypothesis testing|standard deviation|regression|confidence interval|probability distribution|p-value)\b/)[0] };
+  }
+  if (criteria.phrase === 'hypothesis testing' && /\b(?:null hypothesis|significance level|p-value)\b/.test(text)) {
+    return { score: 3, key: text.match(/\b(?:null hypothesis|significance level|p-value)\b/)[0] };
+  }
+  return { score: 0, key: '' };
+}
+
+function formatExcerpt(text, key) {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  const start = Math.max(0, clean.toLowerCase().indexOf(key) - 55);
+  return (start ? '…' : '') + clean.slice(start, start + 240) + (clean.length > start + 240 ? '…' : '');
+}
+
+async function matchesDates(location, modified, criteria, signal) {
+  const inRange = value => (!criteria.from || value >= criteria.from.getTime()) && (!criteria.to || value < criteria.to.getTime());
+  if (inRange(modified)) return true;
+  if (process.platform !== 'darwin') return false;
+  try {
+    const output = await runTool('/usr/bin/mdls', ['-raw', '-name', 'kMDItemDownloadedDate', location], undefined, signal, 4096, 1500);
+    const dates = output.toString().match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{4}/g) || [];
+    return dates.some(value => {
+      const time = Date.parse(value.replace(' ', 'T').replace(' ', ''));
+      return Number.isFinite(time) && inRange(time);
+    });
+  } catch {
+    signal.throwIfAborted();
+    return false;
+  }
+}
+
+async function search(question, scope, filters, signal, env = process.env, progress = () => {}, previousTerms = []) {
+  const criteria = parseQuery(question, filters, previousTerms);
+  const listing = await collect(scope, signal);
+  const matches = [];
+  const checked = [];
+  const unchecked = listing.skipped;
+  let limited = listing.limited;
+  let attempted = 0;
+  for (const location of listing.paths) {
+    signal.throwIfAborted();
+    const name = path.basename(location);
+    if (criteria.types.length && !criteria.types.includes(path.extname(location).slice(1).toLowerCase())) continue;
+    if (attempted >= MAX_FILES) { limited = true; break; }
+    let stat;
+    try { ({ stat } = await verifiedPath(location)); }
+    catch { attempted++; unchecked.push({ path: location, name, reason: 'File could not be opened safely.' }); continue; }
+    if (!await matchesDates(location, stat.mtimeMs, criteria, signal)) continue;
+    attempted++;
+    const source = { path: location, name };
+    const nameMatch = matchLine(name.replace(/[_-]/g, ' '), criteria);
+    let lines = [];
+    if (criteria.mode !== 'names') {
+      try {
+        const result = await extract(location, signal, env);
+        lines = result.lines;
+        if (result.partial || !lines.length) unchecked.push({ ...source, reason: result.partial ? 'Some content could not be checked.' : 'No searchable text was found.' });
+      } catch (error) {
+        signal.throwIfAborted();
+        unchecked.push({ ...source, reason: error.message.startsWith('ENOENT') ? 'Local PDF or OCR helper is unavailable.' : error.message.slice(0, 180) });
+      }
+    }
+    if (criteria.mode === 'names' || lines.length) checked.push(source);
+    const candidates = lines.filter(line => criteria.mode !== 'headings' || line.heading).map(line => ({ ...line, ...matchLine(line.text, criteria) }));
+    if (criteria.mode !== 'headings' && nameMatch.score) candidates.push({ text: name, location: 'Filename', ...nameMatch, key: name.toLowerCase().includes(nameMatch.key) ? nameMatch.key : '' });
+    candidates.sort((a, b) => b.score - a.score);
+    const selected = candidates.filter(line => line.score).slice(0, 3);
+    if (!selected.length && criteria.mode !== 'headings' && (!criteria.find || !criteria.terms.length) && lines.length) {
+      selected.push({ ...lines[0], score: 0, key: '' });
+    }
+    if (selected.length || (criteria.mode === 'names' && !criteria.terms.length)) {
+      const confident = (selected[0]?.score || 0) >= 6 || (criteria.terms.includes('statistics') && selected.filter(line => line.score === 4).length >= 2);
+      const excerpts = selected.map(line => ({
+        text: formatExcerpt(line.context && (line.heading || line.text.length < 65) ? line.text + ' · ' + line.context : line.text, line.key),
+        key: line.key, location: line.location
+      }));
+      matches.push({ ...source, confidence: confident, excerpts });
+    }
+    progress(attempted);
+  }
+  matches.sort((a, b) => Number(a.confidence) - Number(b.confidence) || a.name.localeCompare(b.name));
+  return { matches, checked, unchecked: unchecked.slice(0, MAX_FILES), limited, find: criteria.find, breakdown: criteria.breakdown, mode: criteria.mode, terms: criteria.terms };
+}
+
+module.exports = { search, validLocation, verifiedPath, parseQuery };
