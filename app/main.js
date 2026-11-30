@@ -109,7 +109,7 @@ function createWindow(initialPath = '') {
 app.whenReady().then(() => {
   if (process.platform === 'darwin') app.dock.setIcon(path.join(__dirname, 'assets', 'sorlo-app-icon.png'));
   registerFavoritesHandlers(ipcMain, path.join(app.getPath('userData'), 'favorites.json'));
-  registerAskSorlo(ipcMain, app.getPath('userData'));
+  registerAskSorlo(ipcMain);
   ipcMain.handle('fm:places', getPlaces);
   ipcMain.handle('fm:drives', getDrives);
   ipcMain.handle('fm:complete-directories', async (_event, value) => {

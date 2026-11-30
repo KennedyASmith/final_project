@@ -31,10 +31,10 @@ test('AskSorlo respects scope and dates and separates heading, body and unchecke
   const question = 'Find files about "hypothesis testing"';
   const original = await fs.readFile(lecture);
   const scoped = await search(question, { folder: root }, { from: '2026-09-01' }, signal);
-  assert.deepEqual(scoped.matches.map(match => match.path), [homework, lecture]);
-  assert.deepEqual(scoped.matches.map(match => match.confidence), [false, true]);
-  assert.equal(scoped.matches[1].excerpts[0].key, 'hypothesis testing');
-  assert.match(scoped.matches[1].excerpts[0].text, /Compare the p-value/);
+  assert.deepEqual(scoped.matches.map(match => match.path), [lecture]);
+  assert.deepEqual(scoped.matches.map(match => match.confidence), [true]);
+  assert.equal(scoped.matches[0].excerpts[0].key, 'hypothesis testing');
+  assert.match(scoped.matches[0].excerpts[0].text, /Compare the p-value/);
   assert(scoped.unchecked.some(file => file.path === unknown));
   assert(!scoped.checked.some(file => file.path === old));
   const headings = await search(question + ' as a header', { files: [homework, lecture] }, {}, signal);
@@ -52,53 +52,76 @@ test('AskSorlo respects scope and dates and separates heading, body and unchecke
   await assert.rejects(search(question, { folder: root }, {}, AbortSignal.abort()), { name: 'AbortError' });
 });
 
-test('AskSorlo gates hosted requests to a conversation and sends only the reviewed evidence', async t => {
-  const { root, lecture } = await fixture(t);
+test('AskSorlo matches the whole hypothesis testing phrase and can require it in a heading', async t => {
+  const { root, lecture, homework } = await fixture(t);
+  const body = path.join(root, 'notes.md');
+  const separated = path.join(root, 'separated.md');
+  const nested = path.join(root, 'substrings.md');
+  await fs.writeFile(body, '# Class notes\nWe practiced Hypothesis   Testing in class.');
+  await fs.writeFile(separated, '# The hypothesis we are testing');
+  await fs.writeFile(nested, '# Pseudohypothesis testing');
+  const scope = { files: [lecture, body, separated, nested, homework] };
+  const signal = new AbortController().signal;
+  const question = 'Which files cover hypothesis testing';
+  const anywhere = await search(question, scope, {}, signal);
+  assert.deepEqual(anywhere.matches.map(match => match.path), [lecture, body]);
+  assert.equal(anywhere.matches[0].excerpts[0].heading, true);
+  assert.equal(anywhere.matches[1].excerpts[0].heading, false);
+  assert.equal(anywhere.matches[1].excerpts[0].key, 'hypothesis testing');
+  for (const headings of [
+    await search(question + ' in their headings?', scope, {}, signal),
+    await search(question, scope, { mode: 'headings' }, signal)
+  ]) assert.deepEqual(headings.matches.map(match => match.path), [lecture]);
+  const miss = await search('Explain hypothesis testing', { files: [separated, homework] }, {}, signal);
+  assert.deepEqual(miss.matches, []);
+  const otherQuoted = await search('Find "significance level"', scope, {}, signal);
+  assert.deepEqual(otherQuoted.matches.map(match => match.path), [lecture, homework]);
+});
+
+test('AskSorlo drafts local replies, resolves prior sources, and exposes no hosted IPC', async t => {
+  const { root, lecture, homework } = await fixture(t);
+  await fs.writeFile(homework, 'In hypothesis testing, reject the null hypothesis at the 5% significance level.');
   const handlers = new Map();
-  const requests = [];
   const ipcMain = { handle: (channel, callback) => handlers.set(channel, callback) };
-  const fakeFetch = async (url, options) => {
-    requests.push({ url, body: JSON.parse(options.body) });
-    if (url.endsWith('/api/show')) return Response.json({ model_info: { 'general.architecture': 'llama' }, modelfile: 'FROM /models/sha256-fixture' });
-    if (url.endsWith('/api/chat')) return Response.json({ message: { content: 'Check the p-value [1].' } });
-    return Response.json({ output: [{ type: 'message', content: [{ type: 'output_text', text: 'Compare the p-value [1].' }] }] });
-  };
-  registerAskSorlo(ipcMain, root, { SORLO_LOCAL_MODEL: 'fixture', SORLO_HOSTED_MODEL: 'fixture-hosted', OPENAI_API_KEY: 'dummy-test-key' }, fakeFetch);
+  const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected network request'); });
+  for (const name of ['OPENAI_API_KEY', 'SORLO_HOSTED_MODEL', 'SORLO_LOCAL_MODEL']) {
+    const original = process.env[name];
+    process.env[name] = 'fixture';
+    t.after(() => {
+      if (original === undefined) delete process.env[name];
+      else process.env[name] = original;
+    });
+  }
+  registerAskSorlo(ipcMain);
   const frame = { url: pathToFileURL(path.join(__dirname, '../app/index.html')).href };
   const sender = Object.assign(new EventEmitter(), { mainFrame: frame, isDestroyed: () => false, send() {} });
   const call = (name, ...args) => Promise.resolve().then(() => handlers.get('ask:' + name)({ sender, senderFrame: frame }, ...args));
-  const question = 'Explain hypothesis testing';
-  const run = (conversation, id) => call('run', { conversation, id, question, scope: { files: [lecture] }, filters: {} });
+  const run = (conversation, id, question, files = [lecture, homework]) =>
+    call('run', { conversation, id, question, scope: { files }, filters: {} });
   await call('session', 'first');
-  const local = await run('first', 'one');
-  assert.equal(local.answer.label, 'Local model');
-  assert.equal(requests.length, 2);
-  assert(requests.every(request => request.url.startsWith('http://127.0.0.1:')));
-  await assert.rejects(call('run-hosted', 'one', 'invalid', 'always'), /Review the hosted request again/);
-  let preview = await call('preview-hosted', 'one');
-  await assert.rejects(call('run-hosted', 'one', preview.token, 'existing'), /needs your permission/);
-  assert.equal(requests.length, 2);
-  preview = await call('preview-hosted', 'one');
-  const answer = await call('run-hosted', 'one', preview.token, 'conversation');
-  assert.match(answer.label, /Hosted/);
-  assert.equal((await call('settings')).permission, 'conversation');
-  const dispatched = requests.at(-1).body;
-  assert.equal(dispatched.store, false);
-  assert.deepEqual(JSON.parse(dispatched.input).evidence[0].excerpts[0], {
-    text: preview.sources[0].excerpts[0].text, location: preview.sources[0].excerpts[0].location
-  });
-  assert(!dispatched.input.includes(root));
+  assert.match((await run('first', 'hello', 'Hello!', [])).answer.text, /^Hi!/);
+  assert.equal((await run('first', 'clarify', 'Find files about statistics', [])).result, null);
+  const local = await run('first', 'one', 'Explain hypothesis testing');
+  assert.equal(local.answer.label, 'Local chat preview');
+  assert.deepEqual(local.answer.sources.map(source => source.path), [lecture, homework]);
+  assert.match(local.answer.text, /\[1\].*\[2\]/);
+  const contextual = await run('first', 'contextual', 'How did we do that in class?');
+  assert.equal(contextual.result.topic, 'hypothesis testing');
+  assert.deepEqual(contextual.answer.sources.map(source => source.path), [lecture, homework]);
+  const denied = await run('first', 'excluded', 'Explain the second one', [lecture]);
+  assert.equal(denied.result, null);
+  assert.deepEqual(denied.answer.sources, []);
+  const followup = await run('first', 'two', 'Explain the second one');
+  assert.deepEqual(followup.result.checked.map(file => file.path), [homework]);
+  assert.match(followup.answer.text, /reject the null hypothesis/);
+  assert.deepEqual((await run('first', 'filter', 'Which of those were assignments?')).result.matches.map(file => file.path), [homework]);
   await call('session', 'second');
-  assert.equal((await call('settings')).permission, null);
-  await assert.rejects(call('run-hosted', 'one', preview.token, 'existing'), /request has ended/);
-  await run('second', 'two');
-  preview = await call('preview-hosted', 'two');
-  await call('run-hosted', 'two', preview.token, 'always');
-  await call('session', 'third');
-  assert.equal((await call('settings')).permission, 'always');
-  await call('revoke');
-  assert.equal((await call('settings')).permission, null);
+  assert.equal((await run('second', 'one', 'Explain the second one')).result, null);
+  await call('session', 'restored', { topic: local.result.topic, paths: [lecture, homework] });
+  assert.deepEqual((await run('restored', 'one', 'Explain the second one')).answer.sources.map(source => source.path), [homework]);
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.deepEqual([...handlers.keys()], ['ask:session', 'ask:run', 'ask:stop', 'ask:sources-status']);
   assert.deepEqual(await call('sources-status', [lecture, path.join(root, 'gone.txt')]), ['available', 'missing']);
-  await assert.rejects(Promise.resolve().then(() => handlers.get('ask:settings')({ sender, senderFrame: { ...frame } })), /main file manager/);
+  await assert.rejects(Promise.resolve().then(() => handlers.get('ask:session')({ sender, senderFrame: { ...frame } }, 'other')), /main file manager/);
   sender.emit('destroyed');
 });

@@ -13,6 +13,12 @@ const BUNDLED_APPLE_HELPER = path.join(__dirname, '..', 'build', 'ask-sorlo-appl
 const IMAGES = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.tif', '.tiff']);
 const STOP_WORDS = new Set('a about across address again all an and answer any are as at be breakdown by called check class contents compare cover covers could did do does every explain file files find for from give had has have head header heading headers headings how i in inside is it look me my named of on only please related search semester show so summarize tell text that the their these this those through to us was we were what when where which who why will with would you'.split(' '));
 const MONTHS = 'january february march april may june july august september october november december'.split(' ');
+const RELATED_CONCEPTS = [
+  { query: /\b(?:statistics|stats)\b/, evidence: /\b(?:hypothesis testing|standard deviation|regression|confidence interval|probability distribution|p-value)\b/, score: 4 },
+  { query: /\btesting (?:the )?null hypothesis\b/, evidence: /\b(?:null hypothesis|significance level|p-value|test statistic)\b/, score: 3 },
+  { query: /\b(?:homework|assignments?|problem sets?)\b/, evidence: /\b(?:homework|assignments?|problem sets?)\b/, score: 6 },
+  { query: /\b(?:slides?|slideshows?|lectures?)\b/, evidence: /\b(?:slides?|slideshows?|lectures?)\b/, score: 4 }
+];
 
 function validLocation(value) {
   return typeof value === 'string' && value.length <= 4096 && !value.includes('\0') && path.isAbsolute(value) &&
@@ -189,8 +195,13 @@ function parseQuery(question, filters = {}, previousTerms = []) {
   const bare = lower.replace(monthPattern, '').replace(/\b(?:downloaded|modified|recently|today|now|started|taking|starting|til|until|stats class)\b/g, part => part === 'stats class' ? 'statistics' : '');
   const ownTerms = [...new Set((bare.match(/[\p{L}\p{N}]{2,}/gu) || []).filter(word => !STOP_WORDS.has(word) && !MONTHS.includes(word) && !inferredTypes.includes(word)))].slice(0, 18);
   const terms = !quoted && !ownTerms.length && /\b(?:it|that|those|this|them|these)\b/i.test(question) ? previousTerms : ownTerms;
-  const mode = ['names', 'headings', 'anywhere'].includes(filters.mode) ? filters.mode : /\b(?:as|in|under)\s+(?:a |the )?(?:heading|header)s?\b/i.test(question) ? 'headings' : 'anywhere';
-  return { from, to, types: types.length ? types : inferredTypes, mode, terms, phrase: quoted || terms.join(' '), find: /\b(?:find|locate|where(?:'s| is)|which files|list files|show files|search)\b/i.test(question), breakdown: /\bfile.by.file\b/i.test(question) };
+  const mode = ['names', 'headings', 'anywhere'].includes(filters.mode) ? filters.mode : /\b(?:as|in|under)\s+(?:(?:a|the|their|section)\s+)*(?:heading|header)s?\b/i.test(question) ? 'headings' : 'anywhere';
+  const hypothesisTesting = /(?<![\p{L}\p{N}])hypothesis\s+testing(?![\p{L}\p{N}])/u;
+  const phrase = (quoted || (hypothesisTesting.test(lower) ? 'hypothesis testing' : terms.join(' '))).trim().toLowerCase().replace(/\s+/g, ' ');
+  const exact = Boolean(quoted?.trim()) || phrase === 'hypothesis testing';
+  const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const exactPhrase = exact ? new RegExp('(?<![\\p{L}\\p{N}])' + escaped + '(?![\\p{L}\\p{N}])', 'u') : null;
+  return { from, to, types: types.length ? types : inferredTypes, mode, terms, phrase, exactPhrase, find: /\b(?:find|locate|where(?:'s| is)|which files|list files|show files|search)\b/i.test(question), breakdown: /\bfile.by.file\b/i.test(question) };
 }
 
 async function collect(scope, signal) {
@@ -226,15 +237,15 @@ async function collect(scope, signal) {
 
 function matchLine(line, criteria) {
   const text = line.toLowerCase().replace(/\s+/g, ' ');
-  const phrase = criteria.phrase.toLowerCase();
+  const { phrase, exactPhrase } = criteria;
+  if (exactPhrase) return exactPhrase.test(text) ? { score: 10, key: phrase } : { score: 0, key: '' };
   if (phrase && text.includes(phrase)) return { score: 10, key: phrase };
   const position = criteria.terms.map(term => [term, text.indexOf(term)]).filter(([, at]) => at >= 0);
   if (position.length) return { score: position.length === criteria.terms.length && criteria.terms.length > 1 ? 6 : 2, key: position[0][0] };
-  if (criteria.terms.includes('statistics') && /\b(?:hypothesis testing|standard deviation|regression|confidence interval|probability distribution|p-value)\b/.test(text)) {
-    return { score: 4, key: text.match(/\b(?:hypothesis testing|standard deviation|regression|confidence interval|probability distribution|p-value)\b/)[0] };
-  }
-  if (criteria.phrase === 'hypothesis testing' && /\b(?:null hypothesis|significance level|p-value)\b/.test(text)) {
-    return { score: 3, key: text.match(/\b(?:null hypothesis|significance level|p-value)\b/)[0] };
+  for (const concept of RELATED_CONCEPTS) {
+    if (!concept.query.test(phrase)) continue;
+    const match = text.match(concept.evidence);
+    if (match) return { score: concept.score, key: match[0] };
   }
   return { score: 0, key: '' };
 }
@@ -296,16 +307,16 @@ async function search(question, scope, filters, signal, env = process.env, progr
     if (criteria.mode === 'names' || lines.length) checked.push(source);
     const candidates = lines.filter(line => criteria.mode !== 'headings' || line.heading).map(line => ({ ...line, ...matchLine(line.text, criteria) }));
     if (criteria.mode !== 'headings' && nameMatch.score) candidates.push({ text: name, location: 'Filename', ...nameMatch, key: name.toLowerCase().includes(nameMatch.key) ? nameMatch.key : '' });
-    candidates.sort((a, b) => b.score - a.score);
+    candidates.sort((a, b) => b.score - a.score || Number(Boolean(b.heading)) - Number(Boolean(a.heading)));
     const selected = candidates.filter(line => line.score).slice(0, 3);
-    if (!selected.length && criteria.mode !== 'headings' && (!criteria.find || !criteria.terms.length) && lines.length) {
+    if (!selected.length && !criteria.exactPhrase && criteria.mode !== 'headings' && (!criteria.find || !criteria.terms.length) && lines.length) {
       selected.push({ ...lines[0], score: 0, key: '' });
     }
-    if (selected.length || (criteria.mode === 'names' && !criteria.terms.length)) {
+    if (selected.length || (criteria.mode === 'names' && !criteria.exactPhrase && !criteria.terms.length)) {
       const confident = (selected[0]?.score || 0) >= 6 || (criteria.terms.includes('statistics') && selected.filter(line => line.score === 4).length >= 2);
       const excerpts = selected.map(line => ({
         text: formatExcerpt(line.context && (line.heading || line.text.length < 65) ? line.text + ' · ' + line.context : line.text, line.key),
-        key: line.key, location: line.location
+        key: line.key, location: line.location, heading: Boolean(line.heading)
       }));
       matches.push({ ...source, confidence: confident, excerpts });
     }

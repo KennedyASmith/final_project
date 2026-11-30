@@ -125,6 +125,12 @@ The right pane now includes read-only chat with explicit per-request folder or a
 
 macOS fixture tests and an Electron smoke run cover scoped search, review, follow-ups, local history, PDF text, scanned PDF OCR, and text recognition in screenshots. Model and permission tests use mocked endpoints. Live model quality, Windows helper behavior, packaging, and large-folder performance need validation before the AI discovery gate advances. See the README for runtime configuration.
 
+## Offline AskSorlo draft — 30 November 2026
+
+The current draft uses local rules for greetings, scope clarification, source references, and short follow-ups. It searches scoped files locally and assembles linked answers from excerpts. Related-term matching uses a small vocabulary for the statistics interview scenario. The hosted request path and provider permissions were removed from the prototype to keep questions, filenames, excerpts, and file bytes on the device. General language-model behavior and semantic retrieval across arbitrary topics remain unevaluated.
+
+All 25 automated tests and the macOS Electron smoke with text fixtures pass. The separate OCR smoke did not recognize the screenshot fixture on this run. Windows coverage for this pass is pending. The AI discovery gate remains open.
+
 ## Research references
 
 - [Microsoft Windows app navigation](https://learn.microsoft.com/en-us/windows/apps/design/basics/navigation-basics)

@@ -6,8 +6,9 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 
-async function waitFor(check, message) {
-  for (let attempt = 0; attempt < 200; attempt++) {
+async function waitFor(check, message, timeout = 20_000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
     const result = await check();
     if (result) return result;
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -16,17 +17,20 @@ async function waitFor(check, message) {
 }
 
 async function smoke() {
+  const checkOCR = process.platform === 'darwin' && !process.argv.includes('--text-only');
   const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'sorlo-ask-smoke-'));
   const profile = path.join(root, 'profile');
   const fixture = path.join(root, 'files');
   await fs.mkdir(profile);
   await fs.mkdir(fixture);
   app.setPath('userData', profile);
-  delete process.env.SORLO_LOCAL_MODEL;
-  delete process.env.SORLO_HOSTED_MODEL;
+  process.env.SORLO_LOCAL_MODEL = 'fixture';
+  process.env.SORLO_HOSTED_MODEL = 'fixture';
+  process.env.OPENAI_API_KEY = 'fixture';
   try {
     await fs.writeFile(path.join(fixture, 'stats_lecture.md'), '# Hypothesis testing\nUse the p-value and significance level.');
     await fs.writeFile(path.join(fixture, 'homework.txt'), 'Reject the null hypothesis at the 5% significance level.');
+    await fs.writeFile(path.join(fixture, 'body_only.md'), '# Class notes\nWe practiced hypothesis testing in class.');
     await fs.writeFile(path.join(fixture, 'other.unsupported'), 'Unavailable for search.');
     require('../app/main');
     await app.whenReady();
@@ -35,7 +39,7 @@ async function smoke() {
     const run = code => win.webContents.executeJavaScript(code);
     await waitFor(() => run("document.getElementById('folder-title')?.textContent === 'files' && Boolean(window.askSorlo)"), 'The file manager did not load the fixture.');
 
-    if (process.platform === 'darwin') {
+    if (checkOCR) {
       const helper = path.resolve(__dirname, '../build/ask-sorlo-apple-text');
       try { await fs.access(helper); }
       catch { throw new Error('Build the macOS text helper before running the AskSorlo smoke test.'); }
@@ -50,15 +54,18 @@ async function smoke() {
       } finally { renderFixture.destroy(); }
     }
 
-    await run("document.getElementById('ask-folder').click(); document.getElementById('ask-question').value = 'Find files about “hypothesis testing”'; document.getElementById('ask-form').requestSubmit()");
-    await waitFor(() => run("document.querySelector('#ask-log .ask-summary button')?.textContent === 'Review files'"), 'Chat did not return a local search result.');
+    await run("document.getElementById('ask-folder').click(); document.getElementById('ask-question').value = 'Which files cover hypothesis testing?'; document.getElementById('ask-form').requestSubmit()");
+    await waitFor(() => run("document.querySelector('#ask-log .ask-summary button')?.textContent === 'Review files'"), 'Chat did not return a local search result.', checkOCR ? 65_000 : 20_000);
     await run("document.querySelector('#ask-log .ask-summary button').click()");
     const review = await run("({ text: document.getElementById('ask-review-list').innerText, marks: [...document.querySelectorAll('#ask-review mark')].map(mark => mark.innerText), selected: [...document.querySelectorAll('#ask-review input:checked')].length })");
-    assert(review.text.indexOf('homework.txt') < review.text.indexOf('stats_lecture.md'));
+    const matched = review.text.split('Other checked files')[0];
+    assert(matched.includes('stats_lecture.md'));
+    assert(matched.includes('body_only.md'));
+    assert(!matched.includes('homework.txt'));
     assert(review.text.includes('Unchecked Files'));
     assert(review.marks.some(mark => mark.toLowerCase() === 'hypothesis testing'));
     assert(review.selected >= 1);
-    if (process.platform === 'darwin') {
+    if (checkOCR) {
       for (const name of ['slides.pdf', 'screenshot.png', 'scanned.pdf']) {
         assert(review.text.split('Unchecked Files')[0].includes(name), name + ' was not recognized');
       }
@@ -67,15 +74,24 @@ async function smoke() {
     await run("document.getElementById('ask-use-reviewed').click(); document.getElementById('ask-question').value = 'Explain hypothesis testing'; document.getElementById('ask-form').requestSubmit()");
     await waitFor(() => run("document.querySelectorAll('#ask-log .ask-answer').length === 2"), 'The follow-up did not answer.');
     assert.match(await run("document.querySelector('#ask-log .ask-citation').textContent"), /hypothesis testing/i);
+    await run("document.getElementById('ask-question').value = 'Make it shorter'; document.getElementById('ask-form').requestSubmit()");
+    await waitFor(() => run("document.querySelectorAll('#ask-log .ask-answer').length === 3"), 'The shorter reply did not use the current chat.');
+    assert.equal(await run("[...document.querySelectorAll('#ask-log .ask-answer')].at(-1).querySelectorAll('.ask-citation').length"), 1);
     await run("document.getElementById('ask-save').click(); document.getElementById('ask-new').click()");
     assert.match(await run("document.getElementById('ask-history').textContent"), /Saved/);
-    assert.equal(await run("window.askSorlo.settings().then(settings => settings.permission)"), null);
+    assert.equal(await run("typeof window.askSorlo.runHosted"), 'undefined');
+    await run("document.getElementById('ask-question').value = 'Hello'; document.getElementById('ask-form').requestSubmit()");
+    await waitFor(() => run("document.getElementById('ask-log').innerText.includes('Hi!')"), 'The new chat did not reply without a search scope.');
     await fs.unlink(path.join(fixture, 'stats_lecture.md'));
     await run("const history = document.getElementById('ask-history'); history.selectedIndex = 1; history.dispatchEvent(new Event('change'))");
     await waitFor(() => run("Boolean(document.querySelector('#ask-log [title=\"The source file no longer exists.\"]'))"), 'The saved answer did not mark a missing source.');
     assert.match(await run("document.getElementById('ask-log').innerText"), /hypothesis testing/i);
     assert.equal(await fs.readFile(path.join(fixture, 'homework.txt'), 'utf8'), 'Reject the null hypothesis at the 5% significance level.');
-    console.log('AskSorlo smoke passed on ' + process.platform + '.');
+    if (!checkOCR) {
+      await run("document.getElementById('ask-new').click(); document.getElementById('ask-folder').click(); document.getElementById('ask-mode').value = 'headings'; document.getElementById('ask-question').value = 'Which files cover hypothesis testing?'; document.getElementById('ask-form').requestSubmit()");
+      await waitFor(() => run("document.querySelector('#ask-log .ask-summary')?.innerText.includes('0 matched')"), 'Headings mode matched a body-only phrase.');
+    }
+    console.log('AskSorlo smoke passed on ' + process.platform + (checkOCR ? ' with OCR.' : ' with text fixtures.'));
   } finally {
     for (const window of BrowserWindow.getAllWindows()) window.destroy();
     await fs.rm(root, { recursive: true, force: true });

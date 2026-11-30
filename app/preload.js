@@ -6,13 +6,9 @@ const frameId = `${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
 function id() { return `r${frameId}_${++nextId}`; }
 
 if (process.isMainFrame) contextBridge.exposeInMainWorld('askSorlo', {
-  settings: () => ipcRenderer.invoke('ask:settings'),
-  session: conversation => ipcRenderer.invoke('ask:session', conversation),
-  revoke: () => ipcRenderer.invoke('ask:revoke'),
+  session: (conversation, previous) => ipcRenderer.invoke('ask:session', conversation, previous),
   run: input => ipcRenderer.invoke('ask:run', input),
-  hostedPreview: request => ipcRenderer.invoke('ask:preview-hosted', request),
-  runHosted: (request, token, permission) => ipcRenderer.invoke('ask:run-hosted', request, token, permission),
-  stop: (request, hostedOnly) => ipcRenderer.invoke('ask:stop', request, hostedOnly),
+  stop: request => ipcRenderer.invoke('ask:stop', request),
   sourceStatus: paths => ipcRenderer.invoke('ask:sources-status', paths),
   onProgress: callback => {
     const handler = (_event, payload) => callback(payload);

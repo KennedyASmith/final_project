@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Sorlo — File explorer</title>
   <link rel="icon" type="image/png" href="assets/sorlo-app-icon.png">
   <link rel="stylesheet" href="styles.css">
@@ -82,26 +82,21 @@
             <button id="ask-save" type="button" disabled>Save</button>
           </div>
           <div id="ask-log" class="ask-log" role="log" aria-label="Messages" tabindex="0"></div>
-          <div id="ask-host-offer" class="ask-notice" hidden>
-            <p>Local processing has taken a minute. A hosted model may answer faster.</p>
-            <button id="ask-show-hosted" type="button">Review hosted option</button>
-            <button id="ask-dismiss-hosted" type="button">Keep working locally</button>
-          </div>
           <form id="ask-form" class="ask-form">
             <div class="ask-actions"><button id="ask-folder" type="button">Use current folder</button><button id="ask-attach" type="button" disabled>Attach selection</button></div>
             <div id="ask-scope" class="ask-scope" aria-label="Search scope"></div>
             <details class="ask-options">
               <summary>Search filters &amp; privacy</summary>
               <div class="ask-filters">
-                <label>Search in<select id="ask-mode"><option value="">From question</option><option value="anywhere">Anywhere in the file</option><option value="headings">Headings</option><option value="names">Filenames</option></select></label>
+                <label>Search in<select id="ask-mode"><option value="">From question (default: anywhere)</option><option value="anywhere">Headings and body text</option><option value="headings">Headings only</option><option value="names">Filenames</option></select></label>
                 <label>File extensions<input id="ask-types" placeholder="pdf, pptx, docx"></label>
                 <label>File date from<input id="ask-from" type="date"></label>
                 <label>File date through<input id="ask-to" type="date"></label>
                 <label class="ask-check"><input id="ask-recursive" type="checkbox"> Include subfolders</label>
               </div>
               <p>Uses the modified date or the download date when available.</p>
-              <p id="ask-privacy">Search and chat history are local. Hosted processing requires permission.</p>
-              <div class="ask-actions"><button id="ask-revoke" type="button">Clear hosted permission</button><button id="ask-delete" type="button" disabled>Delete chat</button></div>
+              <p>Questions, files, excerpts, and chat history stay on this device.</p>
+              <div class="ask-actions"><button id="ask-delete" type="button" disabled>Delete chat</button></div>
             </details>
             <label for="ask-question" class="ask-sr">Question about your files</label>
             <textarea id="ask-question" rows="2" maxlength="1800" placeholder="Ask about your files…"></textarea>
@@ -148,16 +143,10 @@
   <div id="navigation-modal" class="navigation-modal" role="dialog" aria-modal="true" aria-labelledby="navigation-title" hidden><section class="navigation-card"><h2 id="navigation-title">Go to folder</h2><label for="navigation-input" id="navigation-label">Folder path</label><input id="navigation-input" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="navigation-results" aria-expanded="true"><div id="navigation-results" role="listbox" aria-label="Suggested folders"></div><p id="navigation-error" role="alert" hidden></p><p class="navigation-help">Use ↑ and ↓ to choose, Enter to open, Esc to close.</p></section></div>
   <div id="storage-modal" class="navigation-modal" role="dialog" aria-modal="true" aria-labelledby="storage-title" hidden><section class="navigation-card storage-card"><h2 id="storage-title">Review unused files</h2><p id="storage-summary">Sorlo will scan this location locally and list large files. Nothing will be deleted.</p><div id="storage-results" class="storage-results"></div><p class="navigation-help">“Last used” is not consistently available across filesystems, so Sorlo shows last modified and local interaction history when recorded.</p><div class="rename-actions"><button id="close-storage" type="button">Close</button></div></section></div>
   <div id="sorlo-tooltip" class="sorlo-tooltip" role="tooltip" hidden></div>
-  <div id="ask-host-status" class="ask-notice ask-actions" hidden><span role="status">Hosted processing · OpenAI</span><button id="ask-stop-hosted" type="button">Stop</button></div>
   <dialog id="ask-review" class="ask-dialog" aria-labelledby="ask-review-title">
     <header><h2 id="ask-review-title">Review files</h2><form method="dialog"><button>Close</button></form></header>
     <div id="ask-review-list" class="ask-dialog-body"></div>
     <footer><span id="ask-review-count" role="status"></span><button id="ask-use-reviewed" class="ask-primary" type="button">Use selected in chat</button></footer>
-  </dialog>
-  <dialog id="ask-consent" class="ask-dialog" aria-labelledby="ask-consent-title">
-    <header><h2 id="ask-consent-title">Review hosted request</h2><form method="dialog"><button>Cancel</button></form></header>
-    <div id="ask-consent-body" class="ask-dialog-body"></div>
-    <footer id="ask-consent-actions"></footer>
   </dialog>
   <div id="task-preview-modal" class="task-preview-modal" role="dialog" aria-modal="true" aria-labelledby="task-preview-title" hidden>
     <section class="task-preview-card">
