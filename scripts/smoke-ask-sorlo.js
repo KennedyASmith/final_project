@@ -54,8 +54,11 @@ async function smoke() {
       } finally { renderFixture.destroy(); }
     }
 
-    await run("document.getElementById('ask-folder').click(); document.getElementById('ask-question').value = 'Which files cover hypothesis testing?'; document.getElementById('ask-form').requestSubmit()");
+    const busyState = await run("document.getElementById('ask-question').value = 'Which files cover hypothesis testing?'; document.getElementById('ask-form').requestSubmit(); document.getElementById('ask-send').dataset.state");
+    assert.equal(busyState, 'stop');
     await waitFor(() => run("document.querySelector('#ask-log .ask-summary button')?.textContent === 'Review files'"), 'Chat did not return a local search result.', checkOCR ? 65_000 : 20_000);
+    assert.match(await run("document.querySelector('#ask-log .ask-search-location').textContent"), new RegExp(fixture.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.equal(await run("document.getElementById('ask-send').dataset.state"), 'send');
     await run("document.querySelector('#ask-log .ask-summary button').click()");
     const review = await run("({ text: document.getElementById('ask-review-list').innerText, marks: [...document.querySelectorAll('#ask-review mark')].map(mark => mark.innerText), selected: [...document.querySelectorAll('#ask-review input:checked')].length })");
     const matched = review.text.split('Other checked files')[0];
@@ -77,18 +80,21 @@ async function smoke() {
     await run("document.getElementById('ask-question').value = 'Make it shorter'; document.getElementById('ask-form').requestSubmit()");
     await waitFor(() => run("document.querySelectorAll('#ask-log .ask-answer').length === 3"), 'The shorter reply did not use the current chat.');
     assert.equal(await run("[...document.querySelectorAll('#ask-log .ask-answer')].at(-1).querySelectorAll('.ask-citation').length"), 1);
-    await run("document.getElementById('ask-save').click(); document.getElementById('ask-new').click()");
-    assert.match(await run("document.getElementById('ask-history').textContent"), /Saved/);
+    const enterBehavior = await run("(() => { const field = document.getElementById('ask-question'); const shifted = field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true })); field.value = 'Hello'; const sent = field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return { shifted, sent }; })()");
+    assert.deepEqual(enterBehavior, { shifted: true, sent: false });
+    await waitFor(() => run("document.getElementById('ask-log').innerText.includes('Hi!')"), 'Enter did not send the message.');
+    await run("document.getElementById('ask-new').click(); document.getElementById('ask-back').click()");
+    assert.match(await run("document.getElementById('ask-history-list').textContent"), /Which files cover hypothesis testing/);
     assert.equal(await run("typeof window.askSorlo.runHosted"), 'undefined');
-    await run("document.getElementById('ask-question').value = 'Hello'; document.getElementById('ask-form').requestSubmit()");
-    await waitFor(() => run("document.getElementById('ask-log').innerText.includes('Hi!')"), 'The new chat did not reply without a search scope.');
+    await run("document.getElementById('ask-new').click(); document.getElementById('ask-question').value = 'Hello'; document.getElementById('ask-form').requestSubmit()");
+    await waitFor(() => run("document.getElementById('ask-log').innerText.includes('Hi!')"), 'The new chat did not reply.');
     await fs.unlink(path.join(fixture, 'stats_lecture.md'));
-    await run("const history = document.getElementById('ask-history'); history.selectedIndex = 1; history.dispatchEvent(new Event('change'))");
+    await run("document.getElementById('ask-back').click(); [...document.querySelectorAll('#ask-history-list .ask-history-item')].find(button => button.textContent.includes('Which files cover hypothesis testing')).click()");
     await waitFor(() => run("Boolean(document.querySelector('#ask-log [title=\"The source file no longer exists.\"]'))"), 'The saved answer did not mark a missing source.');
     assert.match(await run("document.getElementById('ask-log').innerText"), /hypothesis testing/i);
     assert.equal(await fs.readFile(path.join(fixture, 'homework.txt'), 'utf8'), 'Reject the null hypothesis at the 5% significance level.');
     if (!checkOCR) {
-      await run("document.getElementById('ask-new').click(); document.getElementById('ask-folder').click(); document.getElementById('ask-mode').value = 'headings'; document.getElementById('ask-question').value = 'Which files cover hypothesis testing?'; document.getElementById('ask-form').requestSubmit()");
+      await run("document.getElementById('ask-new').click(); document.getElementById('ask-mode').value = 'headings'; document.getElementById('ask-question').value = 'Which files cover hypothesis testing?'; document.getElementById('ask-form').requestSubmit()");
       await waitFor(() => run("document.querySelector('#ask-log .ask-summary')?.innerText.includes('0 matched')"), 'Headings mode matched a body-only phrase.');
     }
     console.log('AskSorlo smoke passed on ' + process.platform + (checkOCR ? ' with OCR.' : ' with text fixtures.'));

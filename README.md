@@ -17,7 +17,7 @@ The app opens at the current user's home folder. Use the sidebar or path field t
 
 ## AskSorlo chat
 
-Open **Chat** in the right pane. Choose **Use current folder** or select files in the explorer and choose **Attach selection**. **Search filters & privacy** has file type, date, heading, and subfolder controls. **Review files** shows the excerpts and lets you choose which matches to use for follow-ups. Chats remain in this Sorlo profile for 30 days of inactivity unless saved.
+Open **Chat** in the right pane and ask about the folder already open in Sorlo; no scope setup is required. Select files and use the small **+** menu when a question needs explicit attachments. Press **Enter** to send or **Shift+Enter** for a new line; the send icon becomes a stop control while Sorlo is working. Each sourced response names the folder or reviewed files it searched. **Search filters & privacy** has file type, date, heading, and subfolder controls, while **Review files** lets you bound follow-ups to chosen results. Chats auto-save locally and are available from the back button beside the generated chat title.
 
 - The local chat preview runs with `npm start` and needs no API key, Ollama, or internet connection. Questions, filenames, excerpts, and chat history stay on the device. The preview has no hosted request path, even if old provider environment variables are set.
 - Try “Hello”, then attach two files and ask “Explain hypothesis testing”. Try “Explain the second one”, “Make it shorter”, or “Which of those were homework?” The preview uses rules for conversation and related terms, and assembles answers from real local excerpts with clickable sources.

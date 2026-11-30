@@ -84,7 +84,7 @@ export interface AskSorloResult {
 }
 export interface AskSorloAPI {
   session(conversation: string, previous?: { topic: string; paths: string[] }): Promise<void>;
-  run(input: { id: string; conversation: string; question: string; scope: AskSorloScope; filters: AskSorloFilters; newScope?: boolean }): Promise<{ result: AskSorloResult | null; answer: AskSorloAnswer }>;
+  run(input: { id: string; conversation: string; question: string; scope: AskSorloScope; filters: AskSorloFilters; newScope?: boolean }): Promise<{ result: AskSorloResult | null; answer: AskSorloAnswer; searchedScope?: AskSorloScope }>;
   stop(request: string): Promise<void>;
   sourceStatus(paths: string[]): Promise<Array<'available' | 'missing' | 'unavailable'>>;
   onProgress(callback: (progress: { id: string; count: number }) => void): () => void;

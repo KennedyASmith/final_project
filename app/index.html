@@ -36,6 +36,9 @@
     <symbol id="i-sort" viewBox="0 0 24 24"><path d="M4 7h12M4 12h9M4 17h5M19 5v14m0 0-3-3m3 3 3-3"/></symbol>
     <symbol id="i-layout" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0 1 5M20 4v7h-7"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
   </svg>
   <div class="app-shell">
     <aside class="sidebar" aria-label="Places"><div class="brand"><img class="brand-mark" src="assets/sorlo-mark.svg" alt="" aria-hidden="true"><span>Sorlo</span></div><button id="toggle-sidebar" class="sidebar-toggle" type="button" aria-label="Collapse locations sidebar" aria-expanded="true" aria-controls="places" title="Collapse locations sidebar">‹</button><nav id="places" aria-label="Locations"></nav><p class="sidebar-foot">Explorer prototype</p></aside>
@@ -76,32 +79,44 @@
         <div class="assistant-head"><div class="assistant-title"><span class="spark" aria-hidden="true">✦</span><span>Ask Sorlo</span></div></div>
         <div class="pane-tabs"><button id="assistant-tab" type="button" class="active" aria-current="page">Chat</button><button id="assistant-notes-tab" type="button">Notes &amp; summary</button><button id="file-details-tab" type="button">File details</button></div>
         <section id="ask-chat" class="ask-chat" aria-label="AskSorlo chat">
-          <div class="ask-actions ask-history">
-            <label class="ask-history-label"><span class="ask-sr">Conversation history</span><select id="ask-history" aria-label="Conversation history"></select></label>
+          <div class="ask-history">
+            <button id="ask-back" class="ask-icon-button" type="button" aria-label="All chats" title="All chats"><svg aria-hidden="true"><use href="#i-back"/></svg></button>
+            <h2 id="ask-title">New chat</h2>
             <button id="ask-new" type="button">New chat</button>
-            <button id="ask-save" type="button" disabled>Save</button>
           </div>
-          <div id="ask-log" class="ask-log" role="log" aria-label="Messages" tabindex="0"></div>
-          <form id="ask-form" class="ask-form">
-            <div class="ask-actions"><button id="ask-folder" type="button">Use current folder</button><button id="ask-attach" type="button" disabled>Attach selection</button></div>
-            <div id="ask-scope" class="ask-scope" aria-label="Search scope"></div>
-            <details class="ask-options">
-              <summary>Search filters &amp; privacy</summary>
-              <div class="ask-filters">
-                <label>Search in<select id="ask-mode"><option value="">From question (default: anywhere)</option><option value="anywhere">Headings and body text</option><option value="headings">Headings only</option><option value="names">Filenames</option></select></label>
-                <label>File extensions<input id="ask-types" placeholder="pdf, pptx, docx"></label>
-                <label>File date from<input id="ask-from" type="date"></label>
-                <label>File date through<input id="ask-to" type="date"></label>
-                <label class="ask-check"><input id="ask-recursive" type="checkbox"> Include subfolders</label>
+          <div id="ask-history-view" class="ask-history-view" hidden>
+            <p class="ask-history-heading">All chats</p>
+            <div id="ask-history-list" class="ask-history-list" role="list"></div>
+          </div>
+          <div id="ask-thread" class="ask-thread">
+            <div id="ask-log" class="ask-log" role="log" aria-label="Messages" tabindex="0"></div>
+            <form id="ask-form" class="ask-form">
+              <div id="ask-scope" class="ask-scope" aria-label="Search scope"></div>
+              <details class="ask-options">
+                <summary>Search filters &amp; privacy</summary>
+                <div class="ask-filters">
+                  <label>Search in<select id="ask-mode"><option value="">From question (default: anywhere)</option><option value="anywhere">Headings and body text</option><option value="headings">Headings only</option><option value="names">Filenames</option></select></label>
+                  <label>File extensions<input id="ask-types" placeholder="pdf, pptx, docx"></label>
+                  <label>File date from<input id="ask-from" type="date"></label>
+                  <label>File date through<input id="ask-to" type="date"></label>
+                  <label class="ask-check"><input id="ask-recursive" type="checkbox"> Include subfolders</label>
+                </div>
+                <p>Uses the modified date or the download date when available.</p>
+                <p>Questions, files, excerpts, and auto-saved chat history stay on this device.</p>
+                <div class="ask-actions"><button id="ask-delete" type="button" disabled>Delete chat</button></div>
+              </details>
+              <div class="ask-composer">
+                <div class="ask-add-wrap">
+                  <button id="ask-add" class="ask-icon-button" type="button" aria-label="Add to this question" title="Add to this question" aria-expanded="false" aria-controls="ask-add-menu"><svg aria-hidden="true"><use href="#i-add"/></svg></button>
+                  <div id="ask-add-menu" class="ask-add-menu" role="menu" hidden><button id="ask-attach" type="button" role="menuitem" disabled>Attach selection</button></div>
+                </div>
+                <label for="ask-question" class="ask-sr">Question about your files</label>
+                <textarea id="ask-question" rows="1" maxlength="1800" placeholder="Ask about your files…"></textarea>
+                <button id="ask-send" class="ask-send" type="submit" aria-label="Send message" title="Send message" data-state="send"><svg class="ask-send-icon" aria-hidden="true"><use href="#i-arrow-up"/></svg><svg class="ask-stop-icon" aria-hidden="true"><use href="#i-stop"/></svg></button>
               </div>
-              <p>Uses the modified date or the download date when available.</p>
-              <p>Questions, files, excerpts, and chat history stay on this device.</p>
-              <div class="ask-actions"><button id="ask-delete" type="button" disabled>Delete chat</button></div>
-            </details>
-            <label for="ask-question" class="ask-sr">Question about your files</label>
-            <textarea id="ask-question" rows="2" maxlength="1800" placeholder="Ask about your files…"></textarea>
-            <div class="ask-actions"><button id="ask-send" class="ask-primary" type="submit">Send</button><button id="ask-stop" type="button" hidden>Stop</button><span id="ask-status" role="status"></span></div>
-          </form>
+              <span id="ask-status" role="status"></span>
+            </form>
+          </div>
         </section>
         <div id="assistant-view" class="assistant-view hidden"><div class="eyebrow" id="selection-label">SELECTED FILE · 0</div><div id="assistant-selection" class="selected-card empty-selection">Select a file to see its context here.</div><p class="access-note">Nothing is uploaded from Notes &amp; summary. Summaries are generated locally from bounded previews.</p><div class="eyebrow note-label">YOUR NOTE</div><textarea id="assistant-note" rows="4" placeholder="Add a private note about the selected file or folder" disabled></textarea><div class="assistant-actions"><button id="save-note" type="button" disabled>Save note</button><button id="generate-summary" type="button" disabled>Generate local summary</button></div><div class="eyebrow summary-label">SORLO LOCAL SUMMARY</div><div id="assistant-summary" class="local-summary">Select one item to create a summary.</div></div>
         <div id="file-details-view" class="details-scroll hidden"><div class="eyebrow">FILE SELECTION</div><h2 id="details-title">File details</h2><div id="details-content" class="details-content"><div class="detail-placeholder" aria-hidden="true">◇</div><p>Select a file to see its details.</p></div><div class="eyebrow preview-label">BUILT-IN PREVIEW</div><div id="file-preview" class="file-preview">Select one item to preview it inside Sorlo.</div></div>

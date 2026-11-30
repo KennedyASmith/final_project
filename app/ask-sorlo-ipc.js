@@ -69,7 +69,7 @@ function registerAskSorlo(ipcMain) {
         const sources = answer.sources.length ? answer.sources : result.matches;
         state.previous = { topic: result.topic, paths: sources.map(source => source.path) };
       }
-      return { result, answer };
+      return { result, answer, searchedScope: turn.scope };
     } finally {
       if (state.active === job) state.active = null;
     }

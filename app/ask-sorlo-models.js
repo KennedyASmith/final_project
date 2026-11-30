@@ -12,7 +12,7 @@ function planTurn({ question, scope, newScope }, previous) {
     return { reply: 'You’re welcome. Ask a follow-up whenever you’re ready.' };
   }
   if (/^(?:help|what can you do|what can you help me with)[?!. ]*$/i.test(text)) {
-    return { reply: 'I can search a folder or attachments, show what I found, and answer follow-ups about those files. Try “Find my statistics slides” or “Explain the second one”.' };
+    return { reply: 'I can search the open folder or an attached selection, show what I found, and answer follow-ups about those files. Try “Find my statistics slides” or “Explain the second one”.' };
   }
   if (/^(?:please\s+)?(?:put|organize)\b/i.test(text)) {
     return { reply: 'Would you like to copy the files or move them? This preview can help you review the files before organizing them.' };
@@ -21,7 +21,7 @@ function planTurn({ question, scope, newScope }, previous) {
     return { reply: 'File changes are outside this chat preview. You can use Sorlo’s file view to work with the files you’ve reviewed.' };
   }
   if (!scope.folder && !scope.files?.length) {
-    return { reply: 'Which files should I look at? Choose Use current folder or Attach selection, then ask your question again.' };
+    return { reply: 'Open a folder for me to search, or use the plus button to attach selected files, then ask your question again.' };
   }
 
   const allowed = new Set(scope.files || []);

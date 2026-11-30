@@ -103,6 +103,7 @@ test('AskSorlo drafts local replies, resolves prior sources, and exposes no host
   assert.equal((await run('first', 'clarify', 'Find files about statistics', [])).result, null);
   const local = await run('first', 'one', 'Explain hypothesis testing');
   assert.equal(local.answer.label, 'Local chat preview');
+  assert.deepEqual(local.searchedScope, { files: [lecture, homework] });
   assert.deepEqual(local.answer.sources.map(source => source.path), [lecture, homework]);
   assert.match(local.answer.text, /\[1\].*\[2\]/);
   const contextual = await run('first', 'contextual', 'How did we do that in class?');
@@ -112,6 +113,7 @@ test('AskSorlo drafts local replies, resolves prior sources, and exposes no host
   assert.equal(denied.result, null);
   assert.deepEqual(denied.answer.sources, []);
   const followup = await run('first', 'two', 'Explain the second one');
+  assert.deepEqual(followup.searchedScope, { files: [homework] });
   assert.deepEqual(followup.result.checked.map(file => file.path), [homework]);
   assert.match(followup.answer.text, /reject the null hypothesis/);
   assert.deepEqual((await run('first', 'filter', 'Which of those were assignments?')).result.matches.map(file => file.path), [homework]);

@@ -131,6 +131,12 @@ The current draft uses local rules for greetings, scope clarification, source re
 
 All 25 automated tests and the macOS Electron smoke with text fixtures pass. The separate OCR smoke did not recognize the screenshot fixture on this run. Windows coverage for this pass is pending. The AI discovery gate remains open.
 
+## AskSorlo UI/UX refinement — 30 November 2026
+
+The chat prototype now treats the open explorer folder as the initial search scope, while reviewed-file follow-ups remain restricted to the reviewed set. Responses expose the folder or files actually searched. The composer sends with Enter, preserves Shift+Enter for line breaks, moves attachment selection behind a compact plus menu, and changes the send control into a stop control during work. Chat history auto-saves locally and is reached through a title-and-back header instead of a conversation dropdown or manual save state. Message presentation now uses fitted soft-green user bubbles and unboxed assistant responses.
+
+This is a UI and interaction refinement only. It does not change the local-only processing boundary, introduce file mutations, or advance the AI discovery gate. All 26 fixture tests and the focused macOS Electron smoke with text fixtures pass. OCR coverage, Windows validation, and cross-platform accessibility review are still required.
+
 ## Research references
 
 - [Microsoft Windows app navigation](https://learn.microsoft.com/en-us/windows/apps/design/basics/navigation-basics)
