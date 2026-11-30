@@ -94,6 +94,15 @@ async function smoke() {
     assert.match(await run("document.getElementById('ask-log').innerText"), /hypothesis testing/i);
     assert.equal(await fs.readFile(path.join(fixture, 'homework.txt'), 'utf8'), 'Reject the null hypothesis at the 5% significance level.');
     if (!checkOCR) {
+      const may = new Date(2026, 4, 31, 12);
+      await fs.utimes(path.join(fixture, 'homework.txt'), may, may);
+      await run("document.getElementById('ask-question').value = 'Search for all files modified between January of 2026 and May 2026'; document.getElementById('ask-form').requestSubmit()");
+      await waitFor(() => run("document.querySelectorAll('#ask-log .ask-summary').length === 4"), 'Date range did not return a file review.');
+      await run("[...document.querySelectorAll('#ask-log .ask-summary button')].at(-1).click()");
+      const dateReview = await run("document.getElementById('ask-review-list').innerText");
+      assert.match(dateReview, /homework\.txt/);
+      assert.match(dateReview, /Modified date/);
+      await run("document.getElementById('ask-review').close()");
       await run("document.getElementById('ask-new').click(); document.getElementById('ask-mode').value = 'headings'; document.getElementById('ask-question').value = 'Which files cover hypothesis testing?'; document.getElementById('ask-form').requestSubmit()");
       await waitFor(() => run("document.querySelector('#ask-log .ask-summary')?.innerText.includes('0 matched')"), 'Headings mode matched a body-only phrase.');
     }

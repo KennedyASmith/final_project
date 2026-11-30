@@ -309,19 +309,19 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
     if (task) { stopTask(); return; }
     const question = $('question').value.trim();
     if (!question) return;
-    const broaden = /\b(?:search|check|look through)\s+(?:all(?:\s+the)?\s+files|every\s+file)(?:\s+again)?\b/i.test(question) && /\bagain\b/i.test(question);
+    const broaden = /^(?:please\s+)?(?:search(?:\s+for)?|find|check|look through|show|list)\s+(?:all(?:\s+the)?\s+files|every\s+file)\b/i.test(question);
     const currentFolder = explorer.folder() || '';
+    const folderScope = { folder: currentFolder, recursive: $('recursive').checked };
     const scope = attachments.length
       ? { folder: currentFolder, files: attachments, recursive: $('recursive').checked }
-      : broaden && conversation.lastFolder ? conversation.lastFolder
-        : considering?.length ? { files: considering }
-          : { folder: currentFolder, recursive: $('recursive').checked };
+      : broaden && /\bagain\b/i.test(question) && conversation.lastFolder ? conversation.lastFolder
+        : !broaden && considering?.length ? { files: considering } : folderScope;
     const filters = { mode: $('mode').value, from: $('from').value, to: $('to').value, types: $('types').value };
     if (filters.from && filters.to && filters.from > filters.to) { $('status').textContent = 'Choose an end date on or after the start date.'; return; }
     if (!scope.folder && !scope.files?.length) { $('status').textContent = 'Open a folder in Sorlo first.'; return; }
     $('question').value = '';
     $('question').style.height = '';
-    void run(question, { scope, filters, newScope: Boolean(currentFolder && (!considering?.length || attachments.length) || (broaden && conversation.lastFolder)) });
+    void run(question, { scope, filters, newScope: Boolean(scope.folder || attachments.length) });
   });
   $('question').addEventListener('keydown', event => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); $('form').requestSubmit(); }

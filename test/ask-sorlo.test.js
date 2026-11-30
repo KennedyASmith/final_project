@@ -7,7 +7,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { search } = require('../app/ask-sorlo-search');
+const { search, parseQuery, AskSorloDateError } = require('../app/ask-sorlo-search');
 const { registerAskSorlo } = require('../app/ask-sorlo-ipc');
 
 async function fixture(t) {
@@ -76,6 +76,54 @@ test('AskSorlo matches the whole hypothesis testing phrase and can require it in
   assert.deepEqual(miss.matches, []);
   const otherQuoted = await search('Find "significance level"', scope, {}, signal);
   assert.deepEqual(otherQuoted.matches.map(match => match.path), [lecture, homework]);
+});
+
+test('AskSorlo treats natural-language month ranges as inclusive and supports added and modified dates', async t => {
+  const question = 'Search for all files added between January of 2026 and May 2026';
+  const parsed = parseQuery(question);
+  assert.equal(parsed.from.getTime(), new Date(2026, 0, 1).getTime());
+  assert.equal(parsed.to.getTime(), new Date(2026, 5, 1).getTime());
+  assert.equal(parsed.dateOnly, true);
+  assert.equal(parsed.dateField, 'added');
+  assert.deepEqual(parsed.terms, []);
+  assert.throws(() => parseQuery('Find files added between May 2026 and January 2026'), AskSorloDateError);
+  assert.throws(() => parseQuery('Find files modified between 2026-02-30 and 2026-05-01'), AskSorloDateError);
+
+  const { root } = await fixture(t);
+  const files = [];
+  for (const [name, time] of [
+    ['before.pdf', new Date(2025, 11, 31, 23, 59)],
+    ['first.bin', new Date(2026, 0, 1)],
+    ['last.pdf', new Date(2026, 4, 31, 23, 59)],
+    ['after.pdf', new Date(2026, 5, 1)]
+  ]) {
+    const file = path.join(root, name);
+    await fs.writeFile(file, 'Date matching should not open or parse this file.');
+    await fs.utimes(file, time, time);
+    files.push(file);
+  }
+  const scope = { files };
+  const signal = new AbortController().signal;
+  const result = await search(question.replace('added', 'modified'), scope, {}, signal);
+  assert.deepEqual(result.matches.map(match => match.path), files.slice(1, 3));
+  assert(result.matches.every(match => match.excerpts[0].location === 'Modified date'));
+  assert.deepEqual(result.unchecked, []);
+  const pdfs = await search('Find all PDFs modified from Jan to May 2026', scope, {}, signal);
+  assert.deepEqual(pdfs.matches.map(match => match.path), [files[2]]);
+  const lastDay = await search('Find files modified between 2026-05-31 and 2026-05-31', scope, {}, signal);
+  assert.deepEqual(lastDay.matches.map(match => match.path), [files[2]]);
+  const namedDay = await search('Find files modified from May 31, 2026 through May 31st, 2026', scope, {}, signal);
+  assert.deepEqual(namedDay.matches.map(match => match.path), [files[2]]);
+
+  const added = path.join(root, 'added.bin');
+  await fs.writeFile(added, 'Metadata only');
+  const birth = new Date((await fs.stat(added)).birthtimeMs);
+  const day = [birth.getFullYear(), birth.getMonth() + 1, birth.getDate()].map(value => String(value).padStart(2, '0')).join('-');
+  const newer = new Date(birth.getFullYear() + 2, 0, 1);
+  await fs.utimes(added, newer, newer);
+  const addedResult = await search('Find files added between ' + day + ' and ' + day, { files: [added] }, {}, signal);
+  assert.deepEqual(addedResult.matches.map(match => match.path), [added]);
+  assert.match(addedResult.matches[0].excerpts[0].location, /Date added|Creation date/);
 });
 
 test('AskSorlo drafts local replies, resolves prior sources, and exposes no hosted IPC', async t => {

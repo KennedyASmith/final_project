@@ -13,6 +13,12 @@ const BUNDLED_APPLE_HELPER = path.join(__dirname, '..', 'build', 'ask-sorlo-appl
 const IMAGES = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.tif', '.tiff']);
 const STOP_WORDS = new Set('a about across address again all an and answer any are as at be breakdown by called check class contents compare cover covers could did do does every explain file files find for from give had has have head header heading headers headings how i in inside is it look me my named of on only please related search semester show so summarize tell text that the their these this those through to us was we were what when where which who why will with would you'.split(' '));
 const MONTHS = 'january february march april may june july august september october november december'.split(' ');
+const MONTH_NAMES = [...MONTHS, ...MONTHS.map(month => month.slice(0, 3)), 'sept'].join('|');
+const DATE_ENDPOINT = `(?:\\d{4}-\\d{2}-\\d{2}|(?:${MONTH_NAMES})\\.?(?:\\s+\\d{1,2}(?:st|nd|rd|th)?[,]?\\s+\\d{4}|\\s+(?:of\\s+)?\\d{4})?)`;
+const DATE_RANGE = new RegExp(`\\b(?:between\\s+(${DATE_ENDPOINT})\\s+and\\s+(${DATE_ENDPOINT})|from\\s+(${DATE_ENDPOINT})\\s+(?:to|through|until)\\s+(${DATE_ENDPOINT}))(?![\\w-])`, 'i');
+const DATE_SINCE = new RegExp(`\\b(?:from|since|starting(?:\\s+from)?|after)\\s+(${DATE_ENDPOINT})(?![\\w-])`, 'i');
+
+class AskSorloDateError extends Error {}
 const RELATED_CONCEPTS = [
   { query: /\b(?:statistics|stats)\b/, evidence: /\b(?:hypothesis testing|standard deviation|regression|confidence interval|probability distribution|p-value)\b/, score: 4 },
   { query: /\btesting (?:the )?null hypothesis\b/, evidence: /\b(?:null hypothesis|significance level|p-value|test statistic)\b/, score: 3 },
@@ -176,24 +182,55 @@ async function extract(location, signal, env) {
   });
 }
 
-function dateStart(value) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return null;
-  const date = new Date(value + 'T00:00:00');
-  return Number.isFinite(date.getTime()) ? date : null;
+function datePeriod(value, impliedYear) {
+  if (typeof value !== 'string' || !value) return null;
+  const day = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const month = value.match(/^([a-z]+)\.?(?:\s+(?:(\d{1,2})(?:st|nd|rd|th)?[,]?\s+|of\s+)?(\d{4}))?$/i);
+  const year = Number(day?.[1] || month?.[3] || impliedYear);
+  const monthIndex = day ? Number(day[2]) - 1 : MONTHS.findIndex(name => name.startsWith(month?.[1].slice(0, 3).toLowerCase()));
+  const dayNumber = Number(day?.[3] || month?.[2] || 1);
+  if (!year || monthIndex < 0 || monthIndex > 11 || dayNumber < 1 || dayNumber > 31) return null;
+  const start = new Date(0);
+  start.setFullYear(year, monthIndex, dayNumber);
+  start.setHours(0, 0, 0, 0);
+  if (start.getMonth() !== monthIndex || start.getDate() !== dayNumber) return null;
+  const end = new Date(start);
+  if (day || month?.[2]) end.setDate(end.getDate() + 1);
+  else end.setMonth(end.getMonth() + 1);
+  return { start, end };
+}
+
+function parseDates(question, filters) {
+  const range = question.match(DATE_RANGE);
+  const since = range ? null : question.match(DATE_SINCE);
+  const startText = range ? range[1] || range[3] : since?.[1];
+  const endText = range && (range[2] || range[4]);
+  const start = datePeriod(startText, endText?.match(/\b\d{4}\b/)?.[0]);
+  const end = datePeriod(endText, startText?.match(/\b\d{4}\b/)?.[0]);
+  if ((range && (!start || !end)) || (since && /\d/.test(startText) && !start)) {
+    throw new AskSorloDateError('Use a valid date or month and year, such as “between January 2026 and May 2026.”');
+  }
+  const from = datePeriod(filters.from)?.start || start?.start || null;
+  const to = datePeriod(filters.to)?.end || end?.end || (start ? new Date() : null);
+  if (from && to && from >= to) {
+    throw new AskSorloDateError('Choose an end date on or after the start date.');
+  }
+  const dateText = range?.[0] || (start ? since?.[0] : null);
+  const field = question.match(/\b(added|modified|updated)\s+(?:between|from|since|after)\b/i)?.[1];
+  const dateField = field === 'added' ? 'added' : field ? 'modified' : 'activity';
+  return { from, to, dateText, dateField };
 }
 
 function parseQuery(question, filters = {}, previousTerms = []) {
   const quoted = question.match(/["“]([^"”\n]{2,120})["”]/)?.[1];
   const lower = question.toLowerCase();
-  const monthPattern = new RegExp('\\b(?:from|since|starting(?:\\s+from)?|after)\\s+(' + MONTHS.join('|') + ')\\s+(\\d{4})\\b', 'i');
-  const month = lower.match(monthPattern);
-  const from = dateStart(filters.from) || (month ? new Date(Number(month[2]), MONTHS.indexOf(month[1]), 1) : null);
-  const to = dateStart(filters.to) || (month ? new Date() : null);
-  if (filters.to && to) to.setDate(to.getDate() + 1);
+  const { from, to, dateText, dateField } = parseDates(lower.replace(/["“][^"”\n]*["”]/g, ' '), filters);
   const inferredTypes = [...lower.matchAll(/\b(pdf|docx|pptx|xlsx|txt|csv|png|jpe?g|webp|tiff?)s?\b/g)].map(match => match[1]);
   const types = String(filters.types || '').split(/[,\s]+/).map(type => type.replace(/^\./, '').toLowerCase()).filter(type => /^[a-z0-9]{1,10}$/.test(type));
-  const bare = lower.replace(monthPattern, '').replace(/\b(?:downloaded|modified|recently|today|now|started|taking|starting|til|until|stats class)\b/g, part => part === 'stats class' ? 'statistics' : '');
-  const ownTerms = [...new Set((bare.match(/[\p{L}\p{N}]{2,}/gu) || []).filter(word => !STOP_WORDS.has(word) && !MONTHS.includes(word) && !inferredTypes.includes(word)))].slice(0, 18);
+  const topic = dateText ? lower.replace(dateText, ' ').replace(/\b(?:added|updated|between)\b/g, ' ') : lower;
+  const bare = topic.replace(/\b(?:downloaded|modified|recently|today|now|started|taking|starting|til|until|stats class)\b/g, part => part === 'stats class' ? 'statistics' : '');
+  const ownTerms = [...new Set((bare.match(/[\p{L}\p{N}]{2,}/gu) || []).filter(word =>
+    !STOP_WORDS.has(word) && !MONTHS.includes(word) && !inferredTypes.includes(word.replace(/s$/, ''))))].slice(0, 18);
   const terms = !quoted && !ownTerms.length && /\b(?:it|that|those|this|them|these)\b/i.test(question) ? previousTerms : ownTerms;
   const mode = ['names', 'headings', 'anywhere'].includes(filters.mode) ? filters.mode : /\b(?:as|in|under)\s+(?:(?:a|the|their|section)\s+)*(?:heading|header)s?\b/i.test(question) ? 'headings' : 'anywhere';
   const hypothesisTesting = /(?<![\p{L}\p{N}])hypothesis\s+testing(?![\p{L}\p{N}])/u;
@@ -201,7 +238,8 @@ function parseQuery(question, filters = {}, previousTerms = []) {
   const exact = Boolean(quoted?.trim()) || phrase === 'hypothesis testing';
   const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const exactPhrase = exact ? new RegExp('(?<![\\p{L}\\p{N}])' + escaped + '(?![\\p{L}\\p{N}])', 'u') : null;
-  return { from, to, types: types.length ? types : inferredTypes, mode, terms, phrase, exactPhrase, find: /\b(?:find|locate|where(?:'s| is)|which files|list files|show files|search)\b/i.test(question), breakdown: /\bfile.by.file\b/i.test(question) };
+  const dateOnly = Boolean((from || to) && !phrase);
+  return { from, to, dateField, dateOnly, types: types.length ? types : inferredTypes, mode, terms, phrase, exactPhrase, find: dateOnly || /\b(?:find|locate|where(?:'s| is)|which files|list files|show files|search)\b/i.test(question), breakdown: /\bfile.by.file\b/i.test(question) };
 }
 
 async function collect(scope, signal) {
@@ -256,21 +294,40 @@ function formatExcerpt(text, key) {
   return (start ? '…' : '') + clean.slice(start, start + 240) + (clean.length > start + 240 ? '…' : '');
 }
 
-async function matchesDates(location, modified, criteria, signal) {
-  const inRange = value => (!criteria.from || value >= criteria.from.getTime()) && (!criteria.to || value < criteria.to.getTime());
-  if (inRange(modified)) return true;
-  if (process.platform !== 'darwin') return false;
+async function spotlightDates(location, signal) {
+  if (process.platform !== 'darwin') return {};
   try {
-    const output = await runTool('/usr/bin/mdls', ['-raw', '-name', 'kMDItemDownloadedDate', location], undefined, signal, 4096, 1500);
-    const dates = output.toString().match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{4}/g) || [];
-    return dates.some(value => {
-      const time = Date.parse(value.replace(' ', 'T').replace(' ', ''));
-      return Number.isFinite(time) && inRange(time);
-    });
+    const output = await runTool('/usr/bin/mdls', ['-name', 'kMDItemDateAdded', '-name', 'kMDItemDownloadedDate', location], undefined, signal, 4096, 1500);
+    const fields = {};
+    for (const [, field, value] of output.toString().matchAll(/^(kMDItem\w+)\s*=\s*(\([^)]*\)|[^\r\n]*)/gm)) {
+      fields[field] = (value.match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{4}/g) || [])
+        .map(date => Date.parse(date.replace(' ', 'T').replace(' ', ''))).filter(Number.isFinite);
+    }
+    return { added: fields.kMDItemDateAdded?.[0], downloaded: fields.kMDItemDownloadedDate || [] };
   } catch {
     signal.throwIfAborted();
-    return false;
+    return {};
   }
+}
+
+async function fileDate(location, stat, criteria, signal) {
+  const inRange = time => Number.isFinite(time) && (!criteria.from || time >= criteria.from.getTime()) &&
+    (!criteria.to || time < criteria.to.getTime());
+  if (criteria.dateField === 'added') {
+    const { added, downloaded = [] } = await spotlightDates(location, signal);
+    if (added !== undefined) return inRange(added) ? { time: added, label: 'Date added' } : null;
+    if (downloaded.length) {
+      const time = Math.min(...downloaded);
+      return inRange(time) ? { time, label: 'Download date' } : null;
+    }
+    if (!(stat.birthtimeMs > 0)) return { unavailable: true };
+    return inRange(stat.birthtimeMs) ? { time: stat.birthtimeMs, label: 'Creation date (fallback)' } : null;
+  }
+  if (inRange(stat.mtimeMs)) return { time: stat.mtimeMs, label: 'Modified date' };
+  if (criteria.dateField === 'modified') return null;
+  const { downloaded = [] } = await spotlightDates(location, signal);
+  const time = downloaded.find(inRange);
+  return time === undefined ? null : { time, label: 'Download date' };
 }
 
 async function search(question, scope, filters, signal, env = process.env, progress = () => {}, previousTerms = []) {
@@ -289,9 +346,22 @@ async function search(question, scope, filters, signal, env = process.env, progr
     let stat;
     try { ({ stat } = await verifiedPath(location)); }
     catch { attempted++; unchecked.push({ path: location, name, reason: 'File could not be opened safely.' }); continue; }
-    if (!await matchesDates(location, stat.mtimeMs, criteria, signal)) continue;
-    attempted++;
     const source = { path: location, name };
+    const date = criteria.from || criteria.to ? await fileDate(location, stat, criteria, signal) : null;
+    if (date?.unavailable) {
+      attempted++;
+      unchecked.push({ ...source, reason: 'No added, downloaded, or creation date is available.' });
+      continue;
+    }
+    if ((criteria.from || criteria.to) && !date) continue;
+    attempted++;
+    if (criteria.dateOnly) {
+      const text = new Date(date.time).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+      checked.push(source);
+      matches.push({ ...source, confidence: true, excerpts: [{ text, location: date.label, key: '' }] });
+      progress(attempted);
+      continue;
+    }
     const nameMatch = matchLine(name.replace(/[_-]/g, ' '), criteria);
     let lines = [];
     if (criteria.mode !== 'names') {
@@ -326,4 +396,4 @@ async function search(question, scope, filters, signal, env = process.env, progr
   return { matches, checked, unchecked: unchecked.slice(0, MAX_FILES), limited, find: criteria.find, breakdown: criteria.breakdown, mode: criteria.mode, terms: criteria.terms };
 }
 
-module.exports = { search, validLocation, verifiedPath, parseQuery };
+module.exports = { search, validLocation, verifiedPath, parseQuery, AskSorloDateError };

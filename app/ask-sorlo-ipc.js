@@ -2,7 +2,7 @@
 
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
-const { search, validLocation, verifiedPath } = require('./ask-sorlo-search');
+const { search, validLocation, verifiedPath, AskSorloDateError } = require('./ask-sorlo-search');
 const { planTurn, draftAnswer } = require('./ask-sorlo-models');
 
 const validId = value => typeof value === 'string' && /^[\w-]{1,80}$/.test(value);
@@ -70,6 +70,9 @@ function registerAskSorlo(ipcMain) {
         state.previous = { topic: result.topic, paths: sources.map(source => source.path) };
       }
       return { result, answer, searchedScope: turn.scope };
+    } catch (error) {
+      if (!(error instanceof AskSorloDateError)) throw error;
+      return { result: null, answer: draftAnswer({ reply: error.message }) };
     } finally {
       if (state.active === job) state.active = null;
     }

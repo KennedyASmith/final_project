@@ -137,6 +137,8 @@ The chat prototype now treats the open explorer folder as the initial search sco
 
 This is a UI and interaction refinement only. It does not change the local-only processing boundary, introduce file mutations, or advance the AI discovery gate. All 26 fixture tests and the focused macOS Electron smoke with text fixtures pass. OCR coverage, Windows validation, and cross-platform accessibility review are still required.
 
+The offline chat also accepts inclusive date ranges in the prompt. Metadata-only searches skip content extraction. “Modified” uses the filesystem modification time. “Added” prefers macOS Date Added or download metadata and labels the filesystem creation-time fallback in Review files. All 27 fixture tests and the macOS text smoke pass. Windows date behavior still needs validation.
+
 ## Research references
 
 - [Microsoft Windows app navigation](https://learn.microsoft.com/en-us/windows/apps/design/basics/navigation-basics)
