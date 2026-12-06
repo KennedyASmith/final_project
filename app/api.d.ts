@@ -70,7 +70,7 @@ export interface FilemeadowAPI {
 export interface AskSorloScope { folder?: string; files?: string[]; recursive?: boolean }
 export interface AskSorloFilters { from?: string; to?: string; mode?: '' | 'anywhere' | 'headings' | 'names'; types?: string }
 export interface AskSorloFile { path: string; name: string }
-export interface AskSorloExcerpt { text: string; location: string; key: string }
+export interface AskSorloExcerpt { text: string; location: string; key: string; heading?: boolean }
 export interface AskSorloSource extends AskSorloFile { id: number; excerpts: AskSorloExcerpt[] }
 export interface AskSorloAnswer { label: string; text: string; sources: AskSorloSource[]; omitted?: number }
 export interface AskSorloResult {
@@ -81,17 +81,14 @@ export interface AskSorloResult {
   find: boolean;
   breakdown: boolean;
   mode: 'anywhere' | 'headings' | 'names';
+  topic: string;
 }
 export interface AskSorloAPI {
-  settings(): Promise<{ configuredLocal: string | null; configuredHosted: string | null; permission: 'always' | 'conversation' | null }>;
-  session(conversation: string): Promise<void>;
-  revoke(): Promise<void>;
-  run(input: { id: string; conversation: string; question: string; scope: AskSorloScope; filters: AskSorloFilters }): Promise<{ result: AskSorloResult; answer: AskSorloAnswer; canRedo: boolean }>;
-  hostedPreview(request: string): Promise<{ token: string; provider: string; model: string; question: string; sources: AskSorloSource[]; omitted: number; permission: 'always' | 'conversation' | null } | null>;
-  runHosted(request: string, token: string, permission: 'always' | 'conversation' | 'existing'): Promise<AskSorloAnswer>;
-  stop(request: string, hostedOnly: boolean): Promise<void>;
+  session(conversation: string, previous?: { topic: string; paths: string[] }): Promise<void>;
+  run(input: { id: string; conversation: string; question: string; scope: AskSorloScope; filters: AskSorloFilters; newScope?: boolean }): Promise<{ result: AskSorloResult | null; answer: AskSorloAnswer; searchedScope?: AskSorloScope }>;
+  stop(request: string): Promise<void>;
   sourceStatus(paths: string[]): Promise<Array<'available' | 'missing' | 'unavailable'>>;
-  onProgress(callback: (progress: { id: string; type: 'searching' | 'evidence'; count: number; ready?: boolean }) => void): () => void;
+  onProgress(callback: (progress: { id: string; count: number }) => void): () => void;
 }
 
 declare global {

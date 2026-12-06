@@ -5,10 +5,9 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
   const $ = id => document.getElementById('ask-' + id);
   const log = $('log');
   const review = $('review');
-  const consent = $('consent');
   const prefix = 'sorlo.ask.chat.';
-  const ttl = 30 * 24 * 60 * 60 * 1000;
   const names = path => path.split(/[\\/]/).filter(Boolean).at(-1) || path;
+  const excerptLocation = excerpt => excerpt.heading ? 'Heading · ' + excerpt.location : excerpt.location;
   const make = (tag, text, className) => {
     const node = document.createElement(tag);
     if (text) node.textContent = text;
@@ -23,43 +22,40 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
   };
   let conversation;
   let session;
-  let settings = {};
   let currentSelection = [];
-  let folder = '';
   let attachments = [];
   let considering = null;
   let task = null;
-  let hosted = null;
   let reviewing = null;
-  const requestIDs = new WeakMap();
 
   function readHistory() {
     const found = [];
     try {
       for (const key of Object.keys(localStorage).filter(key => key.startsWith(prefix))) {
         const item = JSON.parse(localStorage.getItem(key));
-        if (!item?.saved && Date.now() - (item?.updated || 0) >= ttl) {
-          localStorage.removeItem(key);
-          continue;
-        }
         if (item?.id && Array.isArray(item.turns)) found.push(item);
       }
     } catch { $('status').textContent = 'Some local chat history could not be read.'; }
     return found.sort((a, b) => b.updated - a.updated);
   }
 
+  const titleFor = item => (item.turns[0]?.question || 'New chat').replace(/\s+/g, ' ').slice(0, 52);
+
   function historyMenu() {
     const items = readHistory();
-    const select = $('history');
-    select.replaceChildren(make('option', 'Current chat'));
-    select.options[0].value = conversation.id;
-    for (const item of items.filter(item => item.id !== conversation.id)) {
-      const option = make('option', (item.saved ? 'Saved · ' : '') + (item.turns[0]?.question || 'Untitled chat').slice(0, 60));
-      option.value = item.id;
-      select.append(option);
+    const list = $('history-list');
+    list.replaceChildren();
+    for (const item of items) {
+      const open = button(titleFor(item), () => newConversation(item));
+      open.className = 'ask-history-item';
+      open.setAttribute('role', 'listitem');
+      if (item.id === conversation.id) open.setAttribute('aria-current', 'page');
+      const time = make('small', new Date(item.updated).toLocaleString());
+      open.append(time);
+      list.append(open);
     }
-    $('save').disabled = !conversation.turns.length;
-    $('save').textContent = conversation.saved ? 'Unsave' : 'Save';
+    if (!items.length) list.append(make('p', 'Your auto-saved chats will appear here.', 'ask-history-empty'));
+    $('title').textContent = titleFor(conversation);
     $('delete').disabled = !conversation.turns.length;
   }
 
@@ -72,19 +68,17 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
   }
 
   function newConversation(existing) {
-    clearTimeout(task?.timer);
-    clearTimeout(hosted?.timer);
     task = null;
-    hosted = null;
-    $('host-status').hidden = true;
-    $('host-offer').hidden = true;
     if (review.open) review.close();
-    if (consent.open) consent.close();
-    conversation = existing || { id: crypto.randomUUID(), turns: [], updated: Date.now(), saved: false };
-    session = api.session(conversation.id);
-    void session.then(refreshPrivacy).catch(() => { $('status').textContent = 'This chat could not be started.'; });
+    conversation = existing || { id: crypto.randomUUID(), turns: [], updated: Date.now() };
+    const lastResult = conversation.turns.findLast(turn => turn.result?.matches.length);
+    const lastSources = lastResult?.answer?.sources?.length ? lastResult.answer.sources : lastResult?.result.matches;
+    session = api.session(conversation.id, lastSources && {
+      topic: lastResult.result.topic ?? lastResult.question,
+      paths: lastSources.map(source => source.path)
+    });
+    void session.catch(() => { $('status').textContent = 'This chat could not be started.'; });
     attachments = [];
-    folder = '';
     considering = conversation.considering || null;
     $('question').value = '';
     $('status').textContent = '';
@@ -92,36 +86,30 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
     syncBusy();
     render();
     historyMenu();
-  }
-
-  async function refreshPrivacy() {
-    settings = await api.settings();
-    $('privacy').textContent = (settings.configuredLocal ? 'Local model: ' + settings.configuredLocal + '. ' : 'Local search is available. A local answer model is not configured. ') +
-      (settings.configuredHosted ? 'OpenAI permission: ' + (settings.permission || 'ask before use') + '.' : 'A hosted model is not configured.');
-    $('revoke').disabled = !settings.permission;
+    $('history-view').hidden = true;
+    $('thread').hidden = false;
   }
 
   function syncBusy() {
-    $('send').disabled = Boolean(task || hosted);
-    $('stop').hidden = !task || Boolean(hosted);
+    const send = $('send');
+    const busy = Boolean(task);
+    send.dataset.state = busy ? 'stop' : 'send';
+    send.setAttribute('aria-label', busy ? 'Stop response' : 'Send message');
+    send.title = busy ? 'Stop response' : 'Send message';
   }
 
   function syncScope() {
     const scope = $('scope');
     scope.replaceChildren();
-    if (folder) {
-      const chip = button(names(folder) + ' ×', () => { folder = ''; syncScope(); });
-      chip.title = 'Remove folder ' + folder;
-      scope.append(chip);
-    }
+    const currentFolder = explorer.folder();
+    const context = make('span', considering?.length ? 'Follow-up in ' + considering.length + ' reviewed files' : currentFolder ? 'Searching in ' + names(currentFolder) : 'Open a folder to search', 'ask-scope-context');
+    if (currentFolder) context.title = currentFolder;
+    scope.append(context);
     for (const file of attachments) {
       const chip = button(names(file) + ' ×', () => { attachments = attachments.filter(path => path !== file); syncScope(); });
       chip.title = 'Remove attachment ' + file;
       scope.append(chip);
     }
-    if (!folder && !attachments.length) scope.textContent = considering
-      ? 'Follow-up scope · ' + considering.length + ' files'
-      : 'Choose a folder or attach files to search.';
   }
 
   function sourceButton(source, label = source.name) {
@@ -152,22 +140,37 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
     }
   }
 
+  function searchedLocation(turn) {
+    if (!turn.result) return '';
+    const scope = turn.searchedScope || turn.input?.scope || {};
+    const parts = [];
+    if (scope.folder) parts.push(scope.folder + (scope.recursive ? ' and its subfolders' : ''));
+    if (scope.files?.length) {
+      const fileNames = scope.files.map(names);
+      parts.push(fileNames.length <= 3 ? fileNames.join(', ') : fileNames.length + ' selected files');
+    }
+    return parts.length ? 'Searched in ' + parts.join(' plus ') : '';
+  }
+
   function render(scroll = false) {
     const links = [];
     log.replaceChildren();
     if (!conversation.turns.length) {
-      log.append(make('p', 'Ask Sorlo to find files or answer a question about them. Choose what it can search below.', 'ask-welcome'));
+      log.append(make('p', 'Ask a question about the open folder. Sorlo searches locally and shows its sources.', 'ask-welcome'));
     }
     for (const turn of conversation.turns) {
       log.append(make('p', turn.question, 'ask-message ask-user'));
       for (const answer of [turn.answer, turn.hosted].filter(Boolean)) {
         const block = make('article', '', 'ask-message ask-answer');
         block.append(make('h3', answer.label), make('p', answer.text));
+        const searched = searchedLocation(turn);
+        if (searched) block.append(make('p', searched, 'ask-search-location'));
         for (const source of answer.sources || []) {
           const line = make('div', '', 'ask-citation');
           const link = sourceButton(source, '[' + source.id + '] ' + source.name);
-          line.append(link, make('span', source.excerpts[0]?.location));
-          if (source.excerpts[0]) line.append(highlight(source.excerpts[0]));
+          line.append(link);
+          const excerpt = source.excerpts[0];
+          if (excerpt) line.append(make('span', excerptLocation(excerpt)), highlight(excerpt));
           links.push({ link, source });
           block.append(line);
         }
@@ -176,20 +179,12 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
       }
       if (turn.error) log.append(make('p', turn.error, 'ask-message'));
       if (turn.result) {
-        const actions = make('div', '', 'ask-message ask-actions ask-summary');
+        const actions = make('div', '', 'ask-actions ask-summary');
         const { matches, checked, unchecked, limited } = turn.result;
         actions.append(make('p', matches.length + ' matched · ' + checked.length + ' checked' +
           (unchecked.length ? ' · ' + unchecked.length + ' unchecked or partial' : '') +
           (limited ? ' · search limit reached' : '')));
         actions.append(button('Review files', () => openReview(turn)));
-        if (settings.configuredHosted && turn.result.matches.some(match => match.excerpts.some(excerpt => excerpt.location !== 'Filename'))) {
-          actions.append(button('Redo with hosted model', () => {
-            if (task || hosted) { $('status').textContent = 'Wait for the active answer or stop it first.'; return; }
-            const id = requestIDs.get(turn);
-            if (id) void showConsent(id, turn);
-            else void run(turn.question, turn.input, true, turn);
-          }));
-        }
         log.append(actions);
       }
     }
@@ -234,7 +229,7 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
       links.push({ link, source: match });
       header.append(check, cue, link);
       row.append(header);
-      for (const excerpt of match.excerpts) row.append(make('small', excerpt.location), highlight(excerpt));
+      for (const excerpt of match.excerpts) row.append(make('small', excerptLocation(excerpt)), highlight(excerpt));
       body.append(row);
     }
     const other = checked.filter(item => !matched.has(item.path));
@@ -264,117 +259,44 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
     void checkSources(links);
   }
 
-  async function showConsent(id, turn, activity = null) {
-    const current = conversation;
-    try {
-      const preview = await api.hostedPreview(id);
-      if (current !== conversation || (activity && task !== activity)) return;
-      if (!preview) { $('status').textContent = 'Hosted processing needs readable excerpts.'; return; }
-      const body = $('consent-body');
-      body.replaceChildren(make('p', preview.provider + ' · ' + preview.model), make('p', 'Question: ' + preview.question));
-      for (const source of preview.sources) {
-        const details = make('details', '', 'ask-review-row');
-        details.append(make('summary', source.name), make('small', source.path));
-        for (const excerpt of source.excerpts) details.append(make('small', excerpt.location), highlight(excerpt));
-        body.append(details);
-      }
-      const actions = $('consent-actions');
-      actions.replaceChildren();
-      const runWith = choice => {
-        if (activity) activity.consentOpen = false;
-        consent.close();
-        $('host-offer').hidden = true;
-        startHosted(id, turn, preview.token, choice);
-      };
-      if (preview.permission) {
-        body.prepend(make('p', 'Hosted access is already allowed. You can stop this request.'));
-        actions.append(button('Use hosted model', () => runWith('existing')));
-      } else {
-        actions.append(button('Allow for the conversation', () => runWith('conversation')),
-          button('Allow always', () => runWith('always')));
-      }
-      if (activity) activity.consentOpen = true;
-      if (!consent.open) consent.showModal();
-    } catch { $('status').textContent = 'Run the local question again to refresh the hosted evidence.'; }
-  }
-
-  function startHosted(id, turn, token, permission) {
-    $('host-status').hidden = false;
-    const job = { id, timer: null };
-    hosted = job;
-    syncBusy();
-    // Show the notice and expose Stop before dispatch, including with standing permission.
-    job.timer = setTimeout(async () => {
-      try {
-        const answer = await api.runHosted(id, token, permission);
-        if (hosted !== job) return;
-        turn.hosted = answer;
-        persist();
-        render(true);
-      } catch {
-        if (hosted === job) $('status').textContent = 'The hosted model couldn’t complete the answer.';
-      } finally {
-        if (hosted === job) {
-          hosted = null;
-          $('host-status').hidden = true;
-          syncBusy();
-          void refreshPrivacy().catch(() => {});
-        }
-      }
-    }, 1200);
-  }
-
-  async function run(question, input, redo = false, oldTurn = null) {
-    if (task || hosted) return;
-    const turn = oldTurn || { question, input };
+  async function run(question, input) {
+    if (task) return;
+    const turn = { question, input };
     const id = crypto.randomUUID();
-    const activity = { id, turn, timer: null, consentOpen: false, ready: false };
+    const activity = { id, turn };
     const current = conversation;
-    if (!redo) {
-      conversation.turns.push(turn);
-      persist();
-    }
+    conversation.turns.push(turn);
+    persist();
     task = activity;
-    requestIDs.set(turn, id);
     syncBusy();
     render(true);
-    $('status').textContent = 'Searching locally…';
-    if (settings.configuredHosted && !redo) activity.timer = setTimeout(() => {
-      if (task === activity) {
-        $('show-hosted').disabled = !activity.ready;
-        $('host-offer').hidden = false;
-      }
-    }, 60_000);
+    $('status').textContent = 'Working locally…';
     try {
       await session;
       if (task !== activity) return;
       const response = await api.run({ conversation: current.id, id, question, ...input });
       if (task !== activity) return;
-      if (!redo) {
-        turn.answer = response.answer;
+      turn.answer = response.answer;
+      turn.searchedScope = response.searchedScope;
+      if (response.result) {
         turn.result = response.result;
-        if (response.result.find || input.scope.folder || input.explicitFiles || considering === null) {
+        if (response.result.find || input.newScope || considering === null) {
           considering = response.result.matches.map(item => item.path);
           conversation.considering = considering;
         }
         if (input.scope.folder) conversation.lastFolder = input.scope;
-        folder = '';
         attachments = [];
         syncScope();
-        persist();
       }
+      persist();
       $('status').textContent = '';
-      if (redo && !response.canRedo) $('status').textContent = 'No readable excerpts are available for a hosted redo.';
-      if (redo && response.canRedo) void showConsent(id, turn);
     } catch {
       if (task !== activity) return;
-      if (!redo) { turn.error = 'AskSorlo couldn’t complete this request.'; persist(); }
-      $('status').textContent = redo ? 'Couldn’t prepare excerpts for a hosted redo.' : 'Try again with a smaller scope.';
+      turn.error = 'AskSorlo couldn’t complete this request.';
+      persist();
+      $('status').textContent = 'Try again with a smaller scope.';
     } finally {
       if (task === activity) {
-        clearTimeout(activity.timer);
-        if (activity.consentOpen && consent.open) consent.close();
-        $('host-offer').hidden = true;
         task = null;
         syncBusy();
         render(true);
@@ -384,31 +306,36 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
 
   $('form').addEventListener('submit', event => {
     event.preventDefault();
-    if (task || hosted) return;
+    if (task) { stopTask(); return; }
     const question = $('question').value.trim();
     if (!question) return;
-    const broaden = /\b(?:search|check|look through)\s+(?:all(?:\s+the)?\s+files|every\s+file)(?:\s+again)?\b/i.test(question) && /\bagain\b/i.test(question);
-    const scope = folder || attachments.length
-      ? { folder, files: attachments, recursive: $('recursive').checked }
-      : broaden && conversation.lastFolder ? conversation.lastFolder : { files: considering || [] };
-    if (!scope.folder && !scope.files?.length) { $('status').textContent = 'Choose a folder or attach files first.'; return; }
+    const broaden = /^(?:please\s+)?(?:search(?:\s+for)?|find|check|look through|show|list)\s+(?:all(?:\s+the)?\s+files|every\s+file)\b/i.test(question);
+    const currentFolder = explorer.folder() || '';
+    const folderScope = { folder: currentFolder, recursive: $('recursive').checked };
+    const scope = attachments.length
+      ? { folder: currentFolder, files: attachments, recursive: $('recursive').checked }
+      : broaden && /\bagain\b/i.test(question) && conversation.lastFolder ? conversation.lastFolder
+        : !broaden && considering?.length ? { files: considering } : folderScope;
     const filters = { mode: $('mode').value, from: $('from').value, to: $('to').value, types: $('types').value };
     if (filters.from && filters.to && filters.from > filters.to) { $('status').textContent = 'Choose an end date on or after the start date.'; return; }
+    if (!scope.folder && !scope.files?.length) { $('status').textContent = 'Open a folder in Sorlo first.'; return; }
     $('question').value = '';
-    void run(question, { scope, filters, explicitFiles: Boolean(attachments.length) });
+    $('question').style.height = '';
+    void run(question, { scope, filters, newScope: Boolean(scope.folder || attachments.length) });
   });
   $('question').addEventListener('keydown', event => {
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); $('form').requestSubmit(); }
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); $('form').requestSubmit(); }
   });
-  $('folder').addEventListener('click', () => {
-    folder = explorer.folder() || '';
-    if (!folder) $('status').textContent = 'Open a folder in Sorlo first.';
-    syncScope();
+  $('question').addEventListener('input', event => {
+    event.currentTarget.style.height = '';
+    event.currentTarget.style.height = Math.min(event.currentTarget.scrollHeight, 132) + 'px';
   });
   $('attach').addEventListener('click', () => {
     const merged = [...new Set([...attachments, ...currentSelection])];
     attachments = merged.slice(0, 300);
     if (merged.length > attachments.length) $('status').textContent = 'Up to 300 files can be attached per search.';
+    $('add-menu').hidden = true;
+    $('add').setAttribute('aria-expanded', 'false');
     syncScope();
   });
   $('use-reviewed').addEventListener('click', () => {
@@ -416,62 +343,49 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
     reviewing.turn.selected = [...reviewing.selection];
     considering = reviewing.turn.selected;
     conversation.considering = considering;
-    attachments = []; folder = '';
+    attachments = [];
     persist();
     syncScope();
     review.close();
   });
   $('new').addEventListener('click', () => { newConversation(); $('question').focus(); });
-  $('history').addEventListener('change', event => {
-    const item = readHistory().find(chat => chat.id === event.target.value);
-    if (item) newConversation(item);
+  $('back').addEventListener('click', () => {
+    historyMenu();
+    $('thread').hidden = true;
+    $('history-view').hidden = false;
   });
-  $('save').addEventListener('click', () => { conversation.saved = !conversation.saved; persist(); });
+  $('add').addEventListener('click', () => {
+    const open = $('add-menu').hidden;
+    $('add-menu').hidden = !open;
+    $('add').setAttribute('aria-expanded', String(open));
+  });
   $('delete').addEventListener('click', () => {
     if (!window.confirm('Delete this AskSorlo conversation from this device?')) return;
     localStorage.removeItem(prefix + conversation.id);
     newConversation();
   });
-  $('stop').addEventListener('click', () => {
+  function stopTask() {
     if (!task) return;
     const activity = task;
-    clearTimeout(activity.timer);
     task = null;
-    void api.stop(activity.id, false).catch(() => {});
+    void api.stop(activity.id).catch(() => {});
     if (!activity.turn.result) { activity.turn.error = 'Stopped.'; persist(); }
-    $('host-offer').hidden = true;
     $('status').textContent = 'Stopped.';
     syncBusy();
     render();
-  });
-  $('stop-hosted').addEventListener('click', () => {
-    if (!hosted) return;
-    const job = hosted;
-    clearTimeout(job.timer);
-    hosted = null;
-    $('host-status').hidden = true;
-    void api.stop(job.id, true).catch(() => {});
-    $('status').textContent = task ? 'Hosted request stopped. Still working locally.' : 'Hosted request stopped.';
-    syncBusy();
-  });
-  $('revoke').addEventListener('click', async () => {
-    if (hosted) $('stop-hosted').click();
-    try { await api.revoke(); await refreshPrivacy(); }
-    catch { $('status').textContent = 'Hosted permission could not be cleared.'; }
-  });
-  $('dismiss-hosted').addEventListener('click', () => { $('host-offer').hidden = true; });
-  $('show-hosted').addEventListener('click', () => { if (task) void showConsent(task.id, task.turn, task); });
-  consent.addEventListener('close', () => { if (task) task.consentOpen = false; });
-  api.onProgress(({ id, type, count, ready }) => {
+  }
+  api.onProgress(({ id, count }) => {
     if (task?.id !== id) return;
-    if (type === 'evidence') {
-      task.ready = ready;
-      $('show-hosted').disabled = !ready;
-      $('status').textContent = ready ? 'Preparing a local answer…' : 'Reviewing results…';
-    } else if (count % 5 === 0) $('status').textContent = 'Checking files locally… ' + count;
+    if (count % 5 === 0) $('status').textContent = 'Checking files locally… ' + count;
   });
   window.addEventListener('storage', event => { if (event.key?.startsWith(prefix)) historyMenu(); });
-  window.addEventListener('focus', () => { historyMenu(); void refreshPrivacy().catch(() => {}); });
+  window.addEventListener('focus', historyMenu);
+  document.addEventListener('pointerdown', event => {
+    if (!$('add-menu').hidden && !event.target.closest('.ask-add-wrap')) {
+      $('add-menu').hidden = true;
+      $('add').setAttribute('aria-expanded', 'false');
+    }
+  });
   setInterval(historyMenu, 60_000);
   newConversation();
   return {
@@ -479,6 +393,7 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
       currentSelection = entries.filter(entry => !entry.isDirectory && !entry.isSymlink).map(entry => entry.path);
       $('attach').disabled = !currentSelection.length;
       $('attach').textContent = currentSelection.length ? 'Attach selection (' + currentSelection.length + ')' : 'Attach selection';
+      syncScope();
     }
   };
 };

@@ -153,6 +153,20 @@ Favorites references can now be reordered by dragging above/below another favori
 
 Completed tab transfers now clear dock targets at the destination and in the parent message router, and finish the source tab's drag state before removing it. Cleanup no longer depends on a delegated `dragend` event reaching a tab bar after the dragged tab or its frame is detached. macOS validation: `npm run check` and `node scripts/smoke-tab-transfer.js` pass, covering real pointer transfers from secondary to primary and between added panes, source final-tab closure, and a transfer deliberately completed without `dragend`. The broader pane smoke stopped at its earlier assistant-selection visibility check before reaching the drag assertions. Windows remains unverified. **No phase gate advances.**
 
+## Offline AskSorlo draft — 30 November 2026
+
+The current draft uses local rules for greetings, scope clarification, source references, and short follow-ups. It searches scoped files locally and assembles linked answers from excerpts. Related-term matching uses a small vocabulary for the statistics interview scenario. The hosted request path and provider permissions were removed from the prototype to keep questions, filenames, excerpts, and file bytes on the device. General language-model behavior and semantic retrieval across arbitrary topics remain unevaluated.
+
+All 25 automated tests and the macOS Electron smoke with text fixtures pass. The separate OCR smoke did not recognize the screenshot fixture on this run. Windows coverage for this pass is pending. The AI discovery gate remains open.
+
+## AskSorlo UI/UX refinement — 30 November 2026
+
+The chat prototype now treats the open explorer folder as the initial search scope, while reviewed-file follow-ups remain restricted to the reviewed set. Responses expose the folder or files actually searched. The composer sends with Enter, preserves Shift+Enter for line breaks, moves attachment selection behind a compact plus menu, and changes the send control into a stop control during work. Chat history auto-saves locally and is reached through a title-and-back header instead of a conversation dropdown or manual save state. Message presentation now uses fitted soft-green user bubbles and unboxed assistant responses.
+
+This is a UI and interaction refinement only. It does not change the local-only processing boundary, introduce file mutations, or advance the AI discovery gate. All 26 fixture tests and the focused macOS Electron smoke with text fixtures pass. OCR coverage, Windows validation, and cross-platform accessibility review are still required.
+
+The offline chat also accepts inclusive date ranges in the prompt. Metadata-only searches skip content extraction. “Modified” uses the filesystem modification time. “Added” prefers macOS Date Added or download metadata and labels the filesystem creation-time fallback in Review files. All 27 fixture tests and the macOS text smoke pass. Windows date behavior still needs validation.
+
 ## Research references
 
 - [Microsoft Windows app navigation](https://learn.microsoft.com/en-us/windows/apps/design/basics/navigation-basics)
@@ -387,3 +401,9 @@ Validation: all 23 focused in-memory category/port/harness/AI-settings tests pas
 ## AI Conditions toolbox placement — 5 December 2026
 
 Renamed the visible AI Categorize node to AI Conditions and moved it from Actions to Conditions. Its prompt/condition-row controls and runtime status use the new name. Existing ai-categorize draft IDs and category ports remain compatible. AI Conditions can follow a file-type condition branch. Validation: renderer/schema-related syntax and whitespace checks; no app/test windows launched.
+
+## Sua chat integration — 5 December 2026
+
+Merged sual6012/final_project's sua branch at 8a545bf into kennedy, following the [merge comparison](docs/SUA_MERGE_COMPARISON.md). A checkpoint of all local work is retained at 39921d3 on backup/kennedy-before-sua-merge-20261205. Adopted their offline chat/search/UI changes and shared chat API updates. Preserved the complete recent Tasks/file-view/favorites/tab-transfer work. File-details markup and preview-service implementation were already shared; the merged pane matches Sua while retaining the local renderer. Resolved only the shared HTML, registration, and project-history overlaps.
+
+Validation: npm run check and all four AskSorlo fixture tests passed; all 83 non-upstream tracked files were byte-verified against the checkpoint before documentation additions. Static chat DOM/SVG/API checks passed. No app, smoke, or shadow windows launched. Visual, OCR and Windows coverage remain unverified; no phase gate advances.
