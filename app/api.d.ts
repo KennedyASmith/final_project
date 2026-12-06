@@ -43,6 +43,7 @@ export interface FilemeadowAPI {
   getFavorites(): Promise<string[]>;
   getFavoriteDetails(): Promise<Array<{ path: string; name: string; isDirectory: boolean; isSymlink: boolean; kind: string; available: boolean }>>;
   setFavorite(path: string, favorite: boolean): Promise<string[]>;
+  reorderFavorite(path: string, target: string, after: boolean): Promise<string[]>;
   importFavorites(paths: string[]): Promise<string[]>;
   completeDirectories(pathPrefix: string): Promise<string[]>;
   listChildren(path: string, query: string): Promise<FileEntry[]>;
@@ -94,5 +95,68 @@ export interface AskSorloAPI {
 }
 
 declare global {
-  interface Window { filemeadow: FilemeadowAPI; askSorlo?: AskSorloAPI }
+  interface Window { filemeadow: FilemeadowAPI; askSorlo?: AskSorloAPI; folderTasks?: FolderTasksAPI }
+}
+
+export interface FolderTaskRule {
+  id: string;
+  /** Lowercase extensions without dots, or '*' for all regular files. */
+  extensions: string[];
+  action: 'copy' | 'move' | 'rename' | 'ai-action' | 'ai-categorize';
+  /** AI Action settings only. Both permissions default to false. */
+  prompt?: string;
+  /** AI Categorize outputs and bounded response attempts. */
+  categories?: { id: string; label: string }[];
+  maxAttempts?: number;
+  permissions?: { read: boolean; write: boolean };
+  destination: string;
+  /** Without filenameInput, Rename prepends this literal and retains the original filename and extension. */
+  prefix: string;
+  /** Draft text binding; AI execution is not connected. */
+  filenameInput?: { nodeId: string | null; output: 'text'; preserveExtension: true; harness?: 'clean-name' | 'alphanumeric' | 'kebab-case' | 'snake-case'; maxAttempts?: number };
+}
+
+export type FolderTaskTrigger =
+  | { type: 'manual' | 'folder-added' | 'file-added' | 'file-changed' | 'computer-startup' }
+  | { type: 'daily'; time: string; timeZone: string }
+  | { type: 'interval'; minutes: number };
+
+export interface FolderTaskDraft {
+  schemaVersion: 1;
+  id?: string;
+  revision?: number;
+  updatedAt?: string;
+  name: string;
+  scope: string;
+  trigger?: FolderTaskTrigger | null;
+  /** Explicit canvas nodes; omitted on legacy drafts. */
+  nodes?: string[];
+  dataNodes?: ({ id: string; type: 'ai-response'; name: string; prompt: string; permissions?: { read: boolean; write: boolean } } | { id: string; type: 'variable'; name: string; variable: 'file-count' | 'folder-name' | 'folder-path' | 'file-name' | 'file-stem' | 'file-extension' | 'file-path' })[];
+  logicNodes?: ({ id: string; type: 'for-each-file'; name: string; maxItems: number } | { id: string; type: 'repeat'; name: string; count: number })[];
+  conditions?: { id: string; type: 'match' | 'otherwise'; extensions: string[] }[];
+  edges?: { from: string; to: string; branch?: 'match' | 'otherwise'; conditionId?: string; port?: 'body' | 'done' | 'file' | 'folder' | 'original' | 'copied' | `category:${string}`; input?: 'destination' }[];
+  rules: FolderTaskRule[];
+  mode: 'shadow';
+  state: 'paused';
+}
+
+export interface FolderTaskPreviewResult {
+  source: string;
+  destination?: string;
+  status: 'proposed' | 'skipped' | 'unchanged' | 'conflict' | 'error';
+  action?: FolderTaskRule['action'];
+  reason: string;
+  ruleId?: string;
+}
+
+export interface FolderTasksAPI {
+  list(): Promise<FolderTaskDraft[]>;
+  save(draft: FolderTaskDraft): Promise<FolderTaskDraft>;
+  preview(draft: FolderTaskDraft, samples: string[]): Promise<{
+    status: 'previewed';
+    results: FolderTaskPreviewResult[];
+    summary: Record<FolderTaskPreviewResult['status'], number>;
+  }>;
+  pickFolder(): Promise<string | null>;
+  pickSamples(scope: string): Promise<string[] | null>;
 }

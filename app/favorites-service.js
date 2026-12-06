@@ -115,6 +115,26 @@ class FavoritesStore {
     });
   }
 
+  async reorder(location, target, after = false) {
+    const sourcePath = normalizeFavorite(location);
+    const targetPath = normalizeFavorite(target);
+    if (typeof after !== 'boolean') throw new Error('Favorite placement must be true or false.');
+    return this.#enqueue(async () => {
+      await this.load();
+      if (!this.favorites.includes(sourcePath) || !this.favorites.includes(targetPath)) {
+        throw new Error('A favorite was removed. Refresh and try again.');
+      }
+      if (sourcePath === targetPath) return this.list();
+      const next = this.favorites.filter(item => item !== sourcePath);
+      next.splice(next.indexOf(targetPath) + Number(after), 0, sourcePath);
+      if (next.some((item, index) => item !== this.favorites[index])) {
+        await this.#write(next);
+        this.favorites = next;
+      }
+      return this.list();
+    });
+  }
+
   async import(paths) {
     if (!Array.isArray(paths)) throw new Error('Favorites import must be a list of paths.');
     return this.#enqueue(async () => {
@@ -164,6 +184,7 @@ function registerFavoritesHandlers(ipcMain, storagePath) {
   ipcMain.handle('fm:favorites-list', () => store.pending.then(() => store.load()));
   ipcMain.handle('fm:favorites-details', () => store.pending.then(() => store.details()));
   ipcMain.handle('fm:favorites-set', (_event, location, favorite) => store.set(location, favorite));
+  ipcMain.handle('fm:favorites-reorder', (_event, location, target, after) => store.reorder(location, target, after));
   ipcMain.handle('fm:favorites-import', (_event, paths) => store.import(paths));
   return store;
 }

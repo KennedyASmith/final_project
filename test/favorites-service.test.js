@@ -73,6 +73,36 @@ test('serialized updates do not lose favorites', async () => {
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
+test('reordering persists relative placement and preserves concurrent additions and removals', async () => {
+  const { directory, file } = fixture();
+  const [a, b, c, d] = ['Résumé 🗂.txt', 'Folder', 'missing', 'new'].map(name => path.join(directory, name));
+  fs.writeFileSync(a, 'unchanged');
+  try {
+    const store = new FavoritesStore(file);
+    await store.import([a, b, c]);
+    assert.deepEqual(await store.reorder(c, a, false), [c, a, b]);
+    assert.deepEqual(await store.reorder(c, b, true), [a, b, c]);
+    await Promise.all([store.set(d, true), store.reorder(c, a, false), store.set(b, false)]);
+    assert.deepEqual(await new FavoritesStore(file).load(), [c, a, d]);
+    await assert.rejects(store.reorder(b, a), /removed/);
+    await assert.rejects(store.reorder(a, d, 'yes'), /placement/);
+    assert.deepEqual(await store.reorder(a, a), [c, a, d]);
+    assert.equal(fs.readFileSync(a, 'utf8'), 'unchanged');
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('a failed reorder save preserves the previous order', async () => {
+  const { directory, file } = fixture();
+  try {
+    const store = new FavoritesStore(file);
+    const a = path.join(directory, 'a'); const b = path.join(directory, 'b');
+    await store.import([a, b]);
+    fs.unlinkSync(file); fs.mkdirSync(file);
+    await assert.rejects(store.reorder(b, a));
+    assert.deepEqual(store.list(), [a, b]);
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});
+
 test('a corrupt favorites file is reported instead of silently overwritten', async () => {
   const { directory, file } = fixture();
   try {

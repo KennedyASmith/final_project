@@ -6,12 +6,13 @@
   "main": "app/main.js",
   "scripts": {
     "start": "electron .",
-    "check": "node --check app/main.js && node --check app/file-service.js && node --check app/preview-service.js && node --check app/favorites-service.js && node --check app/preload.js && node --check app/renderer.js && node --check app/ask-sorlo-search.js && node --check app/ask-sorlo-models.js && node --check app/ask-sorlo-ipc.js && node --check app/ask-sorlo-ui.js",
+    "check": "node --check app/main.js && node --check app/file-service.js && node --check app/preview-service.js && node --check app/favorites-service.js && node --check app/preload.js && node --check app/renderer.js && node --check app/ask-sorlo-search.js && node --check app/ask-sorlo-models.js && node --check app/ask-sorlo-ipc.js && node --check app/ask-sorlo-ui.js && node --check app/task-editor.js && node --check app/tasks/category-harness.js && node --check app/tasks/port-types.js && node --check app/tasks/text-harness.js && node --check app/tasks/schema.js && node --check app/tasks/reader.js && node --check app/tasks/engine.js && node --check app/tasks/store.js && node --check app/tasks/ipc.js",
     "build:ask-sorlo-mac": "mkdir -p build && swiftc -module-cache-path build/swift-cache -O app/ask-sorlo-apple-text.swift -o build/ask-sorlo-apple-text",
     "test": "node --test test/*.test.js",
     "smoke": "node scripts/smoke-electron.js",
     "smoke:panes": "node scripts/smoke-panes.js",
-    "smoke:ask-sorlo": "electron scripts/smoke-ask-sorlo.js"
+    "smoke:ask-sorlo": "electron scripts/smoke-ask-sorlo.js",
+    "smoke:tasks": "electron scripts/smoke-tasks.js"
   },
   "devDependencies": {
     "electron": "^45.2.1",

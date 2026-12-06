@@ -5,6 +5,14 @@ let nextId = 0;
 const frameId = `${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
 function id() { return `r${frameId}_${++nextId}`; }
 
+if (process.isMainFrame) contextBridge.exposeInMainWorld('folderTasks', {
+  list: () => ipcRenderer.invoke('tasks:list'),
+  save: draft => ipcRenderer.invoke('tasks:save', draft),
+  preview: (draft, samples) => ipcRenderer.invoke('tasks:preview', draft, samples),
+  pickFolder: () => ipcRenderer.invoke('tasks:pick-folder'),
+  pickSamples: scope => ipcRenderer.invoke('tasks:pick-samples', scope)
+});
+
 if (process.isMainFrame) contextBridge.exposeInMainWorld('askSorlo', {
   settings: () => ipcRenderer.invoke('ask:settings'),
   session: conversation => ipcRenderer.invoke('ask:session', conversation),
@@ -27,6 +35,7 @@ contextBridge.exposeInMainWorld('filemeadow', {
   getFavorites: () => ipcRenderer.invoke('fm:favorites-list'),
   getFavoriteDetails: () => ipcRenderer.invoke('fm:favorites-details'),
   setFavorite: (location, favorite) => ipcRenderer.invoke('fm:favorites-set', location, favorite),
+  reorderFavorite: (location, target, after) => ipcRenderer.invoke('fm:favorites-reorder', location, target, after),
   importFavorites: locations => ipcRenderer.invoke('fm:favorites-import', locations),
   completeDirectories: location => ipcRenderer.invoke('fm:complete-directories', location),
   listChildren: (location, query) => ipcRenderer.invoke('fm:list-children', location, query),
