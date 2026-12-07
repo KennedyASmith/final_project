@@ -129,6 +129,22 @@ The right pane now includes read-only chat with explicit per-request folder or a
 
 macOS fixture tests and an Electron smoke run cover scoped search, review, follow-ups, local history, PDF text, scanned PDF OCR, and text recognition in screenshots. Model and permission tests use mocked endpoints. Live model quality, Windows helper behavior, packaging, and large-folder performance need validation before the AI discovery gate advances. See the README for runtime configuration.
 
+## First-run setup prototype
+
+The desktop app opens a skippable setup on first run. The name and use preferences stay in the local app profile. Appearance uses the same controls as Display and previews their effect on sample files. Work, School, and Personal suggest workflows that users can review.
+
+Ask Sorlo starts off. Enabling local chat lets the user choose a scope for each request, with an optional setup folder as a shortcut. Offering hosted AI still requires the existing excerpt review and consent flow. Users can reopen setup from Display. The folder picker uses the native directory dialog and returns a path without scanning it. No phase gate advances.
+
+The main explorer search checks file and folder names in the open folder and its subfolders, regardless of filename extension. The optional content toggle adds matches inside supported text files. Search runs locally, skips directory symlinks, and reports incomplete results when folders are inaccessible or a limit is reached. Each search examines up to 50,000 entries, returns up to 2,000 matches, and checks up to 500 supported text files for content. The macOS backend suite covers nested folder and file matches, extensionless files, combined content matches, cancellation, and a missing search root. A macOS Electron smoke test verified that the main search bar returns the nested folder and spreadsheet, adds a text match when enabled, and opens the folder from the results. Windows remains unverified. **No phase gate advances.**
+
+The file-row context menu offers a single-item Move to Trash action on macOS and Move to Recycle Bin on Windows. A native confirmation identifies the target and defaults to Cancel. The backend checks the item's identity again after confirmation and delegates the move to the operating system through Electron. Regular files and folders are supported. Restore inside Sorlo and Windows verification remain open. **No phase gate advances.**
+
+Notes & Summary keeps the selection preview and adds an explicit fuller-summary action for one selected file. It reuses Ask Sorlo's local text extraction and installed Ollama model checks, sends at most 6,000 UTF-8 bytes of extracted evidence to Ollama on the same device, and labels partial coverage. The quick preview remains available when the model or readable text is unavailable. The action does not index files or call a hosted provider. A macOS Electron smoke test with Gemma 3 1B retrieved a deadline beyond the quick preview. Windows remains unverified. **No phase gate advances.**
+
+Generate local summary now organizes Ollama output into an overview, key points, and any stated deadlines or next steps. If extracted text exceeds the existing 6,000-byte model input budget, Sorlo samples the beginning, middle, and end of the extracted text. The result labels partial coverage and includes expandable numbered excerpts. Windows remains unverified. **No phase gate advances.**
+
+Display now offers a startup folder, opt-in workspace restore, sidebar location visibility and Favorites organization, opt-in per-folder layout and sort preferences, list columns, custom background placement, and saved local AI preferences. Startup falls back to Home if the chosen folder is unavailable. Workspace restore takes precedence when enabled and can reopen folder tabs and split panes. A saved Ollama model is reused for chat and summaries. macOS fixture and UI checks cover startup, favorites, hidden locations, per-folder views, background placement, local AI settings, and split-pane restoration. Windows remains unverified. **No phase gate advances.**
+
 ## Research references
 
 - [Microsoft Windows app navigation](https://learn.microsoft.com/en-us/windows/apps/design/basics/navigation-basics)

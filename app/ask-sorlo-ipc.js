@@ -69,9 +69,9 @@ function registerAskSorlo(ipcMain, profilePath, env = process.env, fetcher) {
     always = enabled;
   }
 
-  ipcMain.handle('ask:settings', event => {
+  ipcMain.handle('ask:settings', (event, localModel) => {
     const state = guard(event);
-    return { configuredLocal: config.local, configuredHosted: config.hosted, permission: always ? 'always' : state.grant ? 'conversation' : null };
+    return { configuredLocal: modelConfig(env, localModel).local, configuredHosted: config.hosted, permission: always ? 'always' : state.grant ? 'conversation' : null };
   });
   ipcMain.handle('ask:session', (event, id) => {
     const state = guard(event);
@@ -114,10 +114,11 @@ function registerAskSorlo(ipcMain, profilePath, env = process.env, fetcher) {
       if (result.find) {
         answer = { label: 'Local search', text: 'Found ' + result.matches.length + (result.matches.length === 1 ? ' matching file.' : ' matching files.'), sources: [] };
       } else if (request.payload.sources.length) {
-        try { answer = await localAnswer(config, request.payload, signal, fetcher); }
+        const localConfig = modelConfig(env, input.localModel);
+        try { answer = await localAnswer(localConfig, request.payload, signal, fetcher); }
         catch {
           signal.throwIfAborted();
-          answer = excerptAnswer(request.payload, result.breakdown, config.local ? 'The local model couldn’t generate a sourced answer.' : 'A local model is not configured.');
+          answer = excerptAnswer(request.payload, result.breakdown, localConfig.local ? 'The local model couldn’t generate a sourced answer.' : 'A local model is not configured.');
         }
       } else answer = excerptAnswer(request.payload, result.breakdown);
       return { result, answer, canRedo: Boolean(config.hosted && request.payload.sources.length) };

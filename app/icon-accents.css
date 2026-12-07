@@ -368,7 +368,8 @@
 :root[data-file-background="slate"] { --file-area: #303d4b; }
 :root[data-file-background="black"] { --file-area: #101011; }
 
-:root:is([data-file-background="paper"], [data-file-background="sand"], [data-file-background="mist"]) {
+:root:is([data-file-background="paper"], [data-file-background="sand"], [data-file-background="mist"]),
+:root[data-file-background="custom"]:not([data-theme="dark"]) {
   --file-ink: #1b2733;
   --file-muted: #364552;
   --file-accent: #245772;
@@ -377,7 +378,8 @@
   --file-line: #7a8790;
   --file-folder: #825005;
 }
-:root:is([data-file-background="slate"], [data-file-background="black"]) {
+:root:is([data-file-background="slate"], [data-file-background="black"]),
+:root[data-file-background="custom"][data-theme="dark"] {
   --file-ink: #fbfbfd;
   --file-muted: #e0e7ef;
   --file-accent: #b4dbff;
@@ -488,4 +490,81 @@
 }
 @keyframes file-gradient-shift {
   to { background-position: 100% 55%; }
+}
+
+.status-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+#explorer-clock { font-variant-numeric: tabular-nums; }
+.status:has(.status-meta) #status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#choose-background, #reset-background {
+  min-height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--pane);
+  color: var(--ink);
+  font: inherit;
+}
+#background-status:empty { display: none; }
+#background-visibility-control[hidden] { display: none; }
+#background-visibility { width: 100%; margin: 0; accent-color: var(--blue); }
+:root[data-file-background="custom"] .file-viewport {
+  --custom-file-tint: color-mix(in srgb, var(--file-area) var(--custom-file-tint-strength, 35%), transparent);
+  background-image: linear-gradient(var(--custom-file-tint), var(--custom-file-tint)), var(--custom-file-image);
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+:root[data-file-background="custom"] { --file-area: #fcfcf8; }
+:root[data-file-background="custom"][data-theme="dark"] { --file-area: #12161b; }
+
+:root[data-file-background="custom"] #file-viewport :is(.file-name-text, .file-meta, .empty-state > span) {
+  text-shadow: 0 0 2px var(--file-area), 0 0 4px var(--file-area), 0 0 7px var(--file-area);
+}
+:root[data-file-background="custom"] #file-viewport .file-name-text {
+  font-weight: 600;
+}
+
+#background-fit-control[hidden], #background-position-control[hidden] { display: none; }
+:root[data-file-background="custom"] .file-viewport { background-position: var(--custom-file-position, center); }
+:root[data-file-background="custom"][data-background-fit="fit"] .file-viewport { background-size: contain; }
+:root[data-file-background="custom"][data-background-fit="center"] .file-viewport { background-size: auto; }
+.display-settings .setting-checkbox { display: flex; align-items: center; gap: 6px; }
+.display-settings .setting-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.display-settings :is(button, input[type="text"]) {
+  min-height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--pane);
+  color: var(--ink);
+  font: inherit;
+}
+.display-settings input[type="text"] { min-width: 0; width: 100%; padding-inline: 6px; }
+#startup-folder-path { overflow-wrap: anywhere; }
+#startup-status:empty, #local-model-status:empty { display: none; }
+.favorite-group { margin-inline-start: 8px; }
+:root[data-hide-column-modified] :is([data-sort="modified"], [data-column="modified"]),
+:root[data-hide-column-kind] :is([data-sort="kind"], [data-column="kind"]),
+:root[data-hide-column-size] :is([data-sort="size"], [data-column="size"]) { visibility: hidden; }
+
+:root[data-hide-column-modified] { --modified-width: 0px; }
+:root[data-hide-column-kind] { --kind-width: 0px; }
+:root[data-hide-column-size] { --size-width: 0px; }
+:root:is([data-hide-column-modified], [data-hide-column-kind], [data-hide-column-size]):is([data-layout="list"], [data-layout="tree"]) :is(.table-head, .file-row) {
+  grid-template-columns: minmax(160px, 1fr) var(--modified-width, 115px) var(--kind-width, 85px) var(--size-width, 65px);
+}
+@media (max-width: 800px) {
+  :root:is([data-hide-column-modified], [data-hide-column-kind], [data-hide-column-size]):is([data-layout="list"], [data-layout="tree"]) :is(.table-head, .file-row) {
+    grid-template-columns: minmax(160px, 1fr) var(--modified-width, 105px) var(--size-width, 70px);
+  }
 }

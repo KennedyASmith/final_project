@@ -33,8 +33,12 @@ export type PreviewResult =
   | { type: 'error'; code: 'invalid-format' | 'locked' | 'malformed'; message: string };
 
 export interface FilemeadowAPI {
+  chooseBackground(): Promise<string | null>;
+  chooseSetupFolder(purpose?: 'startup'): Promise<string | null>;
+  canOpenFolder(path: string): Promise<boolean>;
   getPlaces(): Promise<{
     home: string;
+    startupFolder: string;
     places: Array<{ name: string; path: string; icon: string; group: string; driveLetter?: string; storage?: { total: number; free: number; used: number } | null }>;
     platform: string;
     separator: string;
@@ -53,7 +57,9 @@ export interface FilemeadowAPI {
     limited: boolean;
     incomplete: boolean;
   }>;
+  localSummary(path: string | null): Promise<{ text: string; partial: boolean; evidence: Array<{ id: number; location: string; text: string }> } | { reason: string } | null>;
   previewFile(path: string): Promise<PreviewResult>;
+  searchFolder(path: string, query: string, includeContents: boolean): Promise<{ entries: Array<FileEntry & { snippet?: string }>; skipped: number; limited: boolean } | null>;
   searchFileContents(paths: string[], query: string): Promise<Array<{ path: string; snippet: string }>>;
   analyzeStorage(path: string): Promise<{ files: Array<{ path: string; name: string; size: number; modified: number }>; inspected: number; denied: number; limited: boolean; totalBytes: number }>;
   systemIcon(path: string, size: 'small' | 'normal' | 'large'): Promise<string | null>;
@@ -62,6 +68,7 @@ export interface FilemeadowAPI {
   moveItem(source: string, destinationDirectory: string): Promise<{ status: 'moved' | 'unchanged'; source: string; destination: string }>;
   moveItems(sources: string[], destinationDirectory: string): Promise<Array<{ status: 'moved' | 'unchanged'; source: string; destination: string }>>;
   copyItems(sources: string[], destinationDirectory: string): Promise<Array<{ status: 'copied'; source: string; destination: string }>>;
+  trashItem(source: string): Promise<'trashed' | 'canceled'>;
   renameItem(source: string, nextName: string): Promise<{ status: 'renamed' | 'unchanged'; source: string; destination: string }>;
   createFolder(parent: string, name: string): Promise<{ status: 'created'; destination: string }>;
   scan(path: string, onEvent: (event: ScanEvent) => void): () => void;

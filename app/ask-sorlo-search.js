@@ -315,4 +315,4 @@ async function search(question, scope, filters, signal, env = process.env, progr
   return { matches, checked, unchecked: unchecked.slice(0, MAX_FILES), limited, find: criteria.find, breakdown: criteria.breakdown, mode: criteria.mode, terms: criteria.terms };
 }
 
-module.exports = { search, validLocation, verifiedPath, parseQuery };
+module.exports = { extract, search, validLocation, verifiedPath, parseQuery };

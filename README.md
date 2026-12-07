@@ -1,71 +1,145 @@
-# Sorlo prototype
+# Sorlo
 
-This desktop prototype follows the [earlier dark study with white text](design/concepts/morrow-dark-white-text.png) and now uses the selected [Sorlo Soft Tips mark](app/assets/sorlo-mark.svg). Sorlo is the working product name, pending formal clearance. The app provides a real local folder view, tabs, selection, and a narrow backend API. It is not ready for everyday file operations or release.
+Sorlo is a desktop file manager prototype for Windows and macOS. It works like a familiar file explorer and adds **Ask Sorlo**, an optional assistant that answers questions about the files you choose and links each answer back to its sources.
 
-## Run
+It is a CPSC 1710 (Yale, Fall 2026) final project. It is a **prototype**: use it for testing, not for everyday file management. "Sorlo" is a working name.
 
-Install [Node.js](https://nodejs.org/) and run:
+![Sorlo prototype on a synthetic test folder](docs/prototype-win32.png)
 
-```powershell
+## Contents
+
+- [Quick start](#quick-start)
+- [What you can do](#what-you-can-do)
+- [Ask Sorlo setup](#ask-sorlo-setup)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Project layout](#project-layout)
+- [Development checks](#development-checks)
+- [Known limits](#known-limits)
+- [Further reading](#further-reading)
+
+## Quick start
+
+You need [Node.js](https://nodejs.org/) (which includes `npm`).
+
+```sh
 npm install
 npm start
 ```
 
-The app opens at the current user's home folder. Use the sidebar or path field to navigate. `Ctrl+L`/`Cmd+L` focuses the path field; `Ctrl+F`/`Cmd+F` focuses the filename filter. Windows also supports `Alt+Left/Right/Up`; macOS has `Cmd+[/]` and `Cmd+Up`. Arrow keys, Home/End, Page Up/Down, and Enter work in the file list.
+On first launch, a short setup asks how you plan to use Sorlo, lets you choose an appearance, and asks whether to turn on Ask Sorlo. You can skip it, and you can open it again later from **Display**. Your choices are stored only in this computer's app profile.
 
-`Ctrl+G` on Windows or `Cmd+Shift+G` on macOS opens GoTo, with recent folders, common places, open tabs, and bounded directory-prefix completion. The tab-strip controls duplicate, search, and reopen tabs; `Ctrl/Cmd+Shift+D`, `Ctrl/Cmd+Shift+F`, and `Ctrl/Cmd+Shift+T` are their shortcuts. `Ctrl/Cmd+W` closes the active tab. Right-click blank file-canvas space for current-folder Copy Path, Refresh, and GoTo. These shortcuts and interactions have been smoke-tested on Windows only.
+Sorlo then opens your home folder. Use the sidebar, the breadcrumbs or the path field to move around.
 
-## AskSorlo chat
+## What you can do
 
-Open **Chat** in the right pane. Choose **Use current folder** or select files in the explorer and choose **Attach selection**. **Search filters & privacy** has file type, date, heading, and subfolder controls. **Review files** shows the excerpts and lets you choose which matches to use for follow-ups. Chats remain in this Sorlo profile for 30 days of inactivity unless saved.
+**Browse**
+- Use tabs and split panes. Each tab keeps its own history, selection and scroll position. Drag tabs to reorder them or move them between panes, and reopen tabs you closed.
+- Navigate with Back, Forward and Up, breadcrumbs (each with a searchable contents menu), an editable path field, GoTo with recent folders, and the drives and volumes in the sidebar, with storage meters.
+- Choose large icons, medium icons, a comfortable list or a compact list. Thumbnails appear for images and videos.
+- Star files and folders to add them to **Sorlo Favorites** in the sidebar.
 
-- Filename and content search work without a model. To generate answers, run [Ollama in local-only mode](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features) with an installed local model and launch Sorlo with `SORLO_LOCAL_MODEL` set to its exact model tag. When the model is unavailable, AskSorlo can still show sourced excerpts.
-- Optional hosted answers use the [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create). Set `OPENAI_API_KEY` and `SORLO_HOSTED_MODEL` in the launch environment. The permission review shows the question, filenames, and excerpts before dispatch. Full filesystem paths are kept in Sorlo unless they are part of the question or excerpt itself. Use **Clear hosted permission** to revoke permission. Stopping cancels ongoing work in Sorlo; a provider may already have received a dispatched request.
-- On macOS, run `npm run build:ask-sorlo-mac` with Apple Command Line Tools installed to enable local PDF text extraction and OCR. On Windows, configure the absolute executable paths `SORLO_PDFTOTEXT`, `SORLO_PDFTOPPM`, and `SORLO_TESSERACT` for the equivalent optional helpers. AskSorlo shows missing or partial extraction under **Unchecked Files**. Search uses modified dates and also checks download dates on macOS when Spotlight supplies them.
+**Find**
+- Filter the open folder by name.
+- Search the open folder and its subfolders by name. Optionally, also search inside supported text files. Search runs on your computer and tells you when results are incomplete.
 
-Search checks up to 300 files per request, with per-file input and extraction limits. The review reports incomplete coverage. Model answers use a bounded set of matching excerpts. Chat currently reads files and links back to them. Folder creation, copying, moving, replacing, and onboarding are deferred in this prototype.
+**Inspect**
+- Open the details pane for read-only previews of images, PDFs (first page), DOCX/RTF text and PPTX slide text.
+- In **Notes & Summary**, keep notes and generate a summary of one file with a local model.
 
-## Implemented foundation
+**Change files** (each action refuses name collisions and never overwrites silently)
+- New Folder, Rename (`F2`), and Copy/Paste within Sorlo, including between panes.
+- Drag to move items into a folder, a sidebar location or a tab.
+- Move to Trash (Recycle Bin on Windows), one item at a time, after you confirm.
 
-- Read-only navigation with Back, Forward, Up, editable path, common locations, and mounted drive locations. Windows drive discovery runs a fixed, read-only `Get-PSDrive` command in a background PowerShell process; it does not pass user input to the command. The Home view loads first, then drives appear. Discovery runs again when the window regains focus or Refresh is used. macOS discovery reads `/Volumes` and remains untested.
-- The two-tier navigation frame separates location from action: compact breadcrumbs and path entry stay above a grouped folder command bar. New Folder, Copy, Paste, Rename, Sort, View, Refresh, and details-pane controls reuse the same safe backend paths and selection state as the menus. New Folder requires an explicit name and refuses collisions; no delete, extract, or overwrite action is exposed.
-- The sidebar has an expandable Storage group populated from mounted drives. Each volume shows its reported free capacity and a compact usage meter when the platform provides filesystem statistics.
-- Split View uses the same explorer renderer in each pane, with independent tabs, navigation, selection, menus, filtering, and filesystem operations. Drag tabs between pane tab strips or onto the highlighted dock zones. Copy and Paste work between open panes using a session-only clipboard. The assistant remains visible, with a separate resize handle. Pane frames use the same isolated preload and typed backend boundary as the main explorer; scan and watch events are routed to their originating frame. Pane parity and cross-pane copying have Windows fixture coverage; macOS remains unverified.
-- The workspace has one shared assistant and details panel. Selecting items in an active folder pane updates that panel; opening details from a pane targets the shared panel. The assistant expands to use remaining workspace width and remains resizable.
-- Collapse the locations sidebar to an icon rail with drive-letter badges. The shared assistant sits outside the folder workspace and can be collapsed or reopened with its edge arrow; its own divider resizes it independently of folder panes.
-- Folder tabs retain their own path, history, selection, and scroll state. Drag a folder to empty tab-strip space to open it at the marked position. While dragging files or folders, holding over an existing tab for 500 ms genuinely opens that tab; release over the tab to move there, or continue dragging into a subfolder in the opened view. Existing tabs can be dragged to reorder them, or moved with Ctrl/Cmd+Shift+Page Up/Page Down.
-- A bounded 12-tab recovery stack reopens closed tabs with their history, selection, and scroll. Duplicate tabs have independent state, and tab search finds open tabs by name or path. Recent folders are stored locally, capped at 20, and added only after the backend confirms directory access. GoTo completion lists at most 12 directory paths and reads no file contents. Refresh and live rescans preserve selection and scroll until the new listing is ready.
-- Each breadcrumb segment has one disclosure chevron. It opens a searchable contents popup with direct folders and files, including file-type icons; choosing a file returns to its containing folder, selects it, and scrolls it into view. The blank-canvas menu now includes a Layout submenu with large icons, medium icons, comfortable list, and compact list. The details pane can be resized with its divider or keyboard arrows, and tab context menus offer duplicate, copy path, close, close others, and close-right actions.
-- File and folder-background menus include Copy and Paste. Copy records the selected paths in Morrow’s session clipboard; Paste copies them into the open folder through a preflighted backend operation that refuses collisions and leaves the sources intact. `Ctrl/Cmd+C` and `Ctrl/Cmd+V` use the same safe path while the file canvas has focus.
-- Item menus also include Rename, with `F2` support. Rename validates a single filename, rejects collisions, copies to the new name before removing the source, then reselects the renamed item after refresh. The Zip submenu can open an archive with the system default app; creating or extracting archives remains unavailable until the typed, cross-platform archive adapter is built.
-- File menus now group actions under muted section labels and open their Layout and Zip submenus on hover or click. Files offer Open With through the Windows native chooser; folders offer Open in New Window, which creates another Morrow window at that folder. macOS Open With remains unimplemented.
-- The renderer requests a cached system file-type icon through the typed preload API when Electron provides one. Supported image and video files request bounded displayed-size thumbnails instead, including a larger source for Large Icons view. Video tiles use a distinct blue film frame and play badge, even when a native thumbnail is unavailable. Morrow icons remain for folders, links, unavailable entries, and failed icon or thumbnail requests.
-- The File details pane now has local, read-only built-in previews. Raster images include bounded size/pixel checks, dimensions, and zoom controls. PDFs use a platform-generated first-page thumbnail where available. DOCX/RTF files expose bounded extracted text, and PPTX files expose bounded slide text with previous/next controls; Office previews are explicitly labeled reduced formatting. Legacy and macro-enabled Office files, active SVG, malformed packages, and unsupported or oversized content receive truthful fallback states. See [the preview handoff](docs/BUILT_IN_PREVIEW_HANDOFF.md) for exact limits and unverified areas.
-- Icon layouts use tighter card padding so thumbnails and type icons occupy more of their selectable tile while filenames, selection, and keyboard focus remain readable.
-- Right-click a file or folder for Open, Open in New Tab for folders, Show File Details, Copy Path, Reveal in File Explorer/Finder, and Add Task. The menu is keyboard accessible with Shift+F10 or the Menu key. Add Task currently opens a clearly labeled design preview and does not create automation or change files.
-- The item menu starts with a focused action search. It filters the available commands by name; Down Arrow moves into matching actions, Enter runs the first match, and Escape closes the menu.
-- Explorer-style selection: click selects one item, Ctrl/Cmd-click toggles, Shift-click selects a range, Ctrl/Cmd+A selects the visible filtered list, Shift+Arrow extends the selection, and Escape or clicking empty canvas clears it.
-- Drag selected items onto a folder row or sidebar location to move them. A compact icon-and-name box appears immediately beside the pointer and follows it without positional animation; grouped moves include a count badge. The backend preflights the entire selection, refuses name collisions, refuses moving a folder inside itself, copies first, and removes sources only after each copy succeeds. No silent overwrite path is exposed.
-- Streamed directory listing with 160-entry chunks and at most 16 concurrent metadata reads per chunk. The renderer keeps a virtual list, so it creates DOM rows only near the viewport.
-- Current-folder filename filtering, sorting, selection details, empty/error states, refresh, and file opening through the OS default association.
-- Best-effort live refresh: a watcher marks the current folder dirty and the app rescans it. Watch failures are reported. Watch notifications are not treated as a complete change log.
-- The right pane contains AskSorlo Chat, Notes & Summary, and File Details. Notes and built-in summaries remain local.
-- Electron renderer isolation (`sandbox`, `contextIsolation`, no Node integration), a small preload API, and a restrictive content security policy. No write/delete/upload IPC command exists.
+## Ask Sorlo setup
 
-## Current limits
+Open **Chat** in the right pane. Choose **Use current folder**, or select files and choose **Attach selection**. Before Sorlo answers, **Review files** shows the excerpts it found and lets you pick which to use. Chats are kept for 30 days of inactivity unless you save them.
 
-- Rich preview remains incomplete: PDF page navigation/search, faithful Office layout, preview cancellation/cache, EXIF-orientation validation, and Windows/macOS parity are still open. No trash, restore, undo, or operation queue exists yet. Drag move currently handles up to 500 selected items and does not yet provide cancel or undo.
-- File watching depends on `fs.watch`; disconnected or unsupported network volumes may need manual Refresh. A robust native watcher adapter remains a later spike.
-- Windows path access is direct. macOS App Sandbox grants and persistent security-scoped bookmarks are not implemented, so Mac App Store distribution is unresolved.
-- No signed installer, macOS build, screen-reader audit, or release performance assessment. The choice of Electron for this runnable prototype does **not** settle the provisional Tauri-versus-Electron decision.
+Filename and content search work without any model. Answers need one of the following, set as environment variables **before** you run `npm start`:
 
-## Checks
+| Option | What to set | Notes |
+|---|---|---|
+| Local model (recommended) | `SORLO_LOCAL_MODEL` = an installed [Ollama](https://ollama.com/) model tag, e.g. `gemma3:1b` | Runs on your computer. Run [Ollama in local-only mode](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features). Also powers file summaries in Notes & Summary. |
+| Hosted model | `OPENAI_API_KEY` and `SORLO_HOSTED_MODEL` | Before anything is sent, Sorlo shows you the question, the filenames and the excerpts and asks for permission. **Clear hosted permission** revokes it. |
 
-```powershell
-npm run check
-npm test
-npm run smoke
+Example (macOS/Linux):
+
+```sh
+SORLO_LOCAL_MODEL=gemma3:1b npm start
+```
+
+Do not put an API key in a file or commit it. Set it in your shell for that session only.
+
+**Optional PDF text and OCR**
+- macOS: install Apple Command Line Tools, then run `npm run build:ask-sorlo-mac`.
+- Windows: set `SORLO_PDFTOTEXT`, `SORLO_PDFTOPPM` and `SORLO_TESSERACT` to the full paths of those programs.
+
+Files Sorlo cannot read appear under **Unchecked Files**. Each Ask Sorlo search checks up to 300 files.
+
+## Keyboard shortcuts
+
+`Ctrl` on Windows, `Cmd` on macOS.
+
+| Action | Shortcut |
+|---|---|
+| Focus path field / name filter | `Ctrl/Cmd+L` / `Ctrl/Cmd+F` |
+| GoTo | `Ctrl+G` (Windows), `Cmd+Shift+G` (macOS) |
+| Back, Forward, Up | `Alt+Left/Right/Up` (Windows), `Cmd+[` / `Cmd+]` / `Cmd+Up` (macOS) |
+| Duplicate / search / reopen tab | `Ctrl/Cmd+Shift+D` / `F` / `T` |
+| Close tab | `Ctrl/Cmd+W` |
+| Move tab | `Ctrl/Cmd+Shift+Page Up/Page Down` |
+| Copy / paste items | `Ctrl/Cmd+C` / `Ctrl/Cmd+V` |
+| Select all / rename | `Ctrl/Cmd+A` / `F2` |
+| Context menu | `Shift+F10` or the Menu key |
+
+## Project layout
+
+```text
+app/
+  main.js                 Electron main process and IPC handlers
+  preload.js, api.d.ts    The small, typed API the renderer is allowed to call
+  file-service.js         Filesystem operations (list, search, move, copy, rename, trash)
+  preview-service.js      Built-in file previews
+  favorites-service.js    Favorites storage
+  renderer.js, index.html Explorer UI
+  onboarding.js/.css      First-run setup
+  ask-sorlo-*.js          Ask Sorlo search, models, IPC and chat UI
+  ask-sorlo-apple-text.swift  Optional macOS PDF/OCR helper
+test/                     Unit tests (node --test)
+scripts/                  Electron smoke tests on disposable fixtures
+docs/                     Architecture research, handoffs, interview notes
+design/                   Design brief, reviews, name and logo studies
+PROJECT_PLAN.md           Roadmap, stage gates and progress log
+```
+
+The renderer runs sandboxed with context isolation and no Node access. All filesystem access goes through `preload.js` to the main process.
+
+## Development checks
+
+```sh
+npm run check            # syntax check of app sources
+npm test                 # unit tests
+npm run smoke            # explorer smoke test in Electron
+npm run smoke:panes      # split-pane smoke test
+npm run smoke:ask-sorlo  # Ask Sorlo smoke test
 npm audit --audit-level=high
 ```
 
-`npm run smoke` launches Electron against disposable local fixtures; checks navigation, breadcrumb contents selection, GoTo prefix completion and recent folders, tab duplicate/search/reopen and context actions, background Copy Path and Layout choices, pane resizing, filtering, multi-selection, blank-canvas deselection, the file context menu and task preview, clipboard path copying, keyboard menu access, pointer-locked drag feedback and destination cues, 500 ms drag-hover tab opening, drop-to-tab moves, folder-to-tab creation, existing-tab reordering, grouped drag move, and details. It also verifies selection and scroll through refresh and a live change in a 5,000-item virtualized folder, and writes a platform-named screenshot of a **synthetic 16-item folder** to `docs/`. These checks were run on **Windows only** as of 1 November 2026. Run them on macOS and complete the stage gates in [PROJECT_PLAN.md](PROJECT_PLAN.md) before claiming parity or advancing phases.
+The smoke tests create disposable folders and never touch your real files. `npm run smoke` writes a screenshot of a synthetic folder to `docs/`.
+
+## Known limits
+
+- **Platform testing is uneven.** The explorer smoke tests were run on Windows. The newer features (setup, subfolder search, Move to Trash, local summaries, Ask Sorlo) were tested on macOS. Neither platform has been fully verified.
+- No restore from Trash inside Sorlo, no undo, and no operation queue. Drag-move handles up to 500 items and cannot be canceled.
+- Archives can be opened with the default app but not created or extracted. "Open With" works only on Windows.
+- Previews are partial: no PDF page navigation, and Office formatting is simplified.
+- File watching uses `fs.watch`, so some network or removable drives may need a manual Refresh.
+- No signed installer, macOS App Sandbox support, screen-reader audit or performance check yet. Electron is used for this prototype; the final choice between Tauri and Electron is still open (see [PROJECT_PLAN.md](PROJECT_PLAN.md)).
+
+## Further reading
+
+- [PROJECT_PLAN.md](PROJECT_PLAN.md): product direction, milestones and AI boundaries
+- [docs/ARCHITECTURE_RESEARCH.md](docs/ARCHITECTURE_RESEARCH.md): framework research
+- [docs/BUILT_IN_PREVIEW_HANDOFF.md](docs/BUILT_IN_PREVIEW_HANDOFF.md): preview limits
+- [docs/SORLO_FAVORITES_HANDOVER.md](docs/SORLO_FAVORITES_HANDOVER.md): favorites design
+- [design/DESIGN_BRIEF.md](design/DESIGN_BRIEF.md): visual direction

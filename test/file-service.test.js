@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { statEntry, validPath, expandPath, completeDirectories, listChildren, describeError, getPlaces, getDrives, moveItem, moveItems, copyItems, renameItem, createFolder, previewFile, searchFileContents, analyzeStorage } = require('../app/file-service');
+const { statEntry, validPath, expandPath, completeDirectories, listChildren, describeError, getPlaces, getDrives, trashItem, moveItem, moveItems, copyItems, renameItem, createFolder, previewFile, searchFileContents, searchFolder, analyzeStorage } = require('../app/file-service');
 
 function createStoredZip(files) {
   const localParts = [];
@@ -312,4 +312,58 @@ test('storage analysis is read-only and lists largest files first', async () => 
     assert.equal(result.files[0].name, 'large.txt');
     assert.equal(fs.readFileSync(path.join(fixture, 'small.txt'), 'utf8'), 'a');
   } finally { fs.rmSync(fixture, { recursive: true, force: true }); }
+});
+
+test('folder search finds nested folders and files of any type by name, with optional text matches', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sorlo-folder-search-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const term = path.join(root, 'Yale', '2026 Fall');
+  fs.mkdirSync(term, { recursive: true });
+  fs.writeFileSync(path.join(term, '2026 Fall.xlsx'), '');
+  fs.writeFileSync(path.join(term, '2026 Fall'), '');
+  fs.writeFileSync(path.join(term, 'notes.txt'), 'Courses for 2026 Fall');
+  fs.writeFileSync(path.join(term, '2026 Winter.pdf'), '');
+
+  const names = await searchFolder(root, '2026 fall');
+  assert.deepEqual(names.entries.map(entry => entry.name).sort(), ['2026 Fall', '2026 Fall', '2026 Fall.xlsx']);
+  assert.equal(names.entries.find(entry => entry.path === term)?.isDirectory, true);
+  assert.equal(names.limited, false);
+  const combined = await searchFolder(root, '2026 Fall', true);
+  assert.equal(combined.entries.length, 4);
+  assert.equal(combined.entries.find(entry => entry.name === 'notes.txt')?.snippet, 'Courses for 2026 Fall');
+  assert.deepEqual((await searchFolder(root, '2026 Fall', false, () => true)).entries, []);
+  await assert.rejects(searchFolder(path.join(root, 'missing'), '2026 Fall'), { code: 'ENOENT' });
+});
+
+test('Trash requires confirmation, propagates system failure, and rejects a replaced item', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sorlo-trash-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const source = path.join(root, 'Documents.txt');
+  const destination = path.join(root, 'simulated-trash');
+  fs.writeFileSync(source, 'original');
+  const move = target => fs.promises.rename(target, destination);
+
+  assert.equal(await trashItem(source, () => false, move), 'canceled');
+  assert.equal(fs.readFileSync(source, 'utf8'), 'original');
+  await assert.rejects(trashItem(source, () => true, async () => {
+    throw new Error('System Trash unavailable');
+  }), /System Trash unavailable/);
+  assert.equal(fs.readFileSync(source, 'utf8'), 'original');
+
+  await assert.rejects(trashItem(source, () => {
+    fs.renameSync(source, path.join(root, 'previous.txt'));
+    fs.writeFileSync(source, 'replacement');
+    return true;
+  }, move), /item changed/);
+  assert.equal(fs.readFileSync(source, 'utf8'), 'replacement');
+  assert.equal(fs.existsSync(destination), false);
+
+  await assert.rejects(trashItem(path.parse(root).root, () => true, move), /filesystem root/);
+  assert.equal(await trashItem(source, (target, isDirectory) => {
+    assert.equal(target, source);
+    assert.equal(isDirectory, false);
+    return true;
+  }, move), 'trashed');
+  assert.equal(fs.existsSync(source), false);
+  assert.equal(fs.readFileSync(destination, 'utf8'), 'replacement');
 });

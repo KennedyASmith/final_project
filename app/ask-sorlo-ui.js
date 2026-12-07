@@ -4,6 +4,8 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
   const api = window.askSorlo;
   const $ = id => document.getElementById('ask-' + id);
   const log = $('log');
+  const setupPreferences = () => window.sorloSetup?.preferences();
+  const hostedEnabled = () => settings.configuredHosted && setupPreferences()?.hosted;
   const review = $('review');
   const consent = $('consent');
   const prefix = 'sorlo.ask.chat.';
@@ -182,7 +184,7 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
           (unchecked.length ? ' · ' + unchecked.length + ' unchecked or partial' : '') +
           (limited ? ' · search limit reached' : '')));
         actions.append(button('Review files', () => openReview(turn)));
-        if (settings.configuredHosted && turn.result.matches.some(match => match.excerpts.some(excerpt => excerpt.location !== 'Filename'))) {
+        if (hostedEnabled() && turn.result.matches.some(match => match.excerpts.some(excerpt => excerpt.location !== 'Filename'))) {
           actions.append(button('Redo with hosted model', () => {
             if (task || hosted) { $('status').textContent = 'Wait for the active answer or stop it first.'; return; }
             const id = requestIDs.get(turn);
@@ -265,10 +267,11 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
   }
 
   async function showConsent(id, turn, activity = null) {
+    if (!hostedEnabled()) return;
     const current = conversation;
     try {
       const preview = await api.hostedPreview(id);
-      if (current !== conversation || (activity && task !== activity)) return;
+      if (!hostedEnabled() || current !== conversation || (activity && task !== activity)) return;
       if (!preview) { $('status').textContent = 'Hosted processing needs readable excerpts.'; return; }
       const body = $('consent-body');
       body.replaceChildren(make('p', preview.provider + ' · ' + preview.model), make('p', 'Question: ' + preview.question));
@@ -299,6 +302,7 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
   }
 
   function startHosted(id, turn, token, permission) {
+    if (!hostedEnabled()) return;
     $('host-status').hidden = false;
     const job = { id, timer: null };
     hosted = job;
@@ -325,7 +329,7 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
   }
 
   async function run(question, input, redo = false, oldTurn = null) {
-    if (task || hosted) return;
+    if (!setupPreferences()?.local || (redo && !hostedEnabled()) || task || hosted) return;
     const turn = oldTurn || { question, input };
     const id = crypto.randomUUID();
     const activity = { id, turn, timer: null, consentOpen: false, ready: false };
@@ -339,7 +343,7 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
     syncBusy();
     render(true);
     $('status').textContent = 'Searching locally…';
-    if (settings.configuredHosted && !redo) activity.timer = setTimeout(() => {
+    if (hostedEnabled() && !redo) activity.timer = setTimeout(() => {
       if (task === activity) {
         $('show-hosted').disabled = !activity.ready;
         $('host-offer').hidden = false;
@@ -384,7 +388,7 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
 
   $('form').addEventListener('submit', event => {
     event.preventDefault();
-    if (task || hosted) return;
+    if (!setupPreferences()?.local || task || hosted) return;
     const question = $('question').value.trim();
     if (!question) return;
     const broaden = /\b(?:search|check|look through)\s+(?:all(?:\s+the)?\s+files|every\s+file)(?:\s+again)?\b/i.test(question) && /\bagain\b/i.test(question);
@@ -399,6 +403,28 @@ window.mountAskSorlo = function mountAskSorlo(explorer) {
   });
   $('question').addEventListener('keydown', event => {
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); $('form').requestSubmit(); }
+  });
+  $('open-setup').addEventListener('click', () => window.sorloSetup?.open());
+  $('setup-folder').addEventListener('click', () => {
+    folder = setupPreferences()?.folder || '';
+    syncScope();
+  });
+  window.addEventListener('sorlo-local-model-changed', () => { void refreshPrivacy().catch(() => {}); });
+  window.addEventListener('storage', event => {
+    if (event.key === 'sorlo.local-model') void refreshPrivacy().catch(() => {});
+  });
+  window.addEventListener('sorlo-setup-changed', () => {
+    const preferences = setupPreferences();
+    $('setup-required').hidden = Boolean(preferences?.local);
+    $('form').inert = !preferences?.local;
+    $('setup-folder').hidden = !preferences?.folder;
+    if (!preferences?.hosted) {
+      if (consent.open) consent.close();
+      if (hosted) $('stop-hosted').click();
+      $('host-offer').hidden = true;
+    }
+    if (!preferences?.local && task) $('stop').click();
+    render();
   });
   $('folder').addEventListener('click', () => {
     folder = explorer.folder() || '';

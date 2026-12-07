@@ -1,10 +1,11 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, shell, nativeTheme, clipboard, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, clipboard, nativeImage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { describeError, validPath, expandPath, completeDirectories, listChildren, inspectFolder, getPlaces, getDrives, statEntry, moveItem, moveItems, copyItems, renameItem, createFolder, previewFile, searchFileContents, analyzeStorage } = require('./file-service');
+const { describeError, validPath, expandPath, completeDirectories, listChildren, inspectFolder, getPlaces, getDrives, statEntry, trashItem, moveItem, moveItems, copyItems, renameItem, createFolder, previewFile, searchFileContents, searchFolder, analyzeStorage } = require('./file-service');
 const { registerFavoritesHandlers } = require('./favorites-service');
+const { summarizeFile } = require('./ask-sorlo-models');
 const { registerAskSorlo } = require('./ask-sorlo-ipc');
 
 const scans = new Map();
@@ -110,7 +111,52 @@ app.whenReady().then(() => {
   if (process.platform === 'darwin') app.dock.setIcon(path.join(__dirname, 'assets', 'sorlo-app-icon.png'));
   registerFavoritesHandlers(ipcMain, path.join(app.getPath('userData'), 'favorites.json'));
   registerAskSorlo(ipcMain, app.getPath('userData'));
-  ipcMain.handle('fm:places', getPlaces);
+  ipcMain.handle('fm:choose-setup-folder', async (event, purpose) => {
+    if (event.senderFrame !== event.sender.mainFrame) return null;
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (!owner) return null;
+    const result = await dialog.showOpenDialog(owner, {
+      title: purpose === 'startup' ? 'Choose startup folder' : 'Choose a folder for Ask Sorlo',
+      properties: ['openDirectory']
+    });
+    return result.canceled ? null : result.filePaths[0] || null;
+  });
+  ipcMain.handle('fm:choose-background', async event => {
+    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return null;
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (!owner) return null;
+    const result = await dialog.showOpenDialog(owner, {
+      title: 'Choose background image',
+      properties: ['openFile'],
+      filters: [{ name: 'Background images', extensions: ['png', 'jpg', 'jpeg'] }]
+    });
+    const location = result.filePaths[0];
+    if (result.canceled || !location) return null;
+    try {
+      if (!['.png', '.jpg', '.jpeg'].includes(path.extname(location).toLowerCase())) throw new Error('Choose a PNG or JPEG image.');
+      const preview = await previewFile(location);
+      if (preview.type !== 'image' || !preview.width || !preview.height) throw new Error(preview.reason || 'This image could not be read.');
+      const image = nativeImage.createFromDataURL(preview.dataUrl);
+      if (image.isEmpty()) throw new Error('This image could not be read.');
+      const { width, height } = image.getSize();
+      const scale = Math.min(1, 1200 / Math.max(width, height));
+      const resized = image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) });
+      const jpeg = resized.toJPEG(78);
+      if (!jpeg.length || jpeg.length > 1024 * 1024) throw new Error('Choose a smaller image.');
+      return 'data:image/jpeg;base64,' + jpeg.toString('base64');
+    } catch (error) { throw new Error(describeError(error)); }
+  });
+  ipcMain.handle('fm:places', async () => ({
+    ...await getPlaces(), startupFolder: process.env.SORLO_STARTUP_FOLDER || ''
+  }));
+  ipcMain.handle('fm:can-open-folder', async (_event, location) => {
+    if (!validPath(location) || !path.isAbsolute(location)) return false;
+    try {
+      const directory = await fs.promises.opendir(location);
+      await directory.close();
+      return true;
+    } catch { return false; }
+  });
   ipcMain.handle('fm:drives', getDrives);
   ipcMain.handle('fm:complete-directories', async (_event, value) => {
     if (!validPath(value)) return [];
@@ -139,9 +185,41 @@ app.whenReady().then(() => {
     }
     catch (error) { throw new Error(describeError(error)); }
   });
+  const summaries = new WeakMap();
+  ipcMain.handle('fm:local-summary', async (event, location, preferences) => {
+    const frame = event.senderFrame;
+    if (!frame || frame !== event.sender.mainFrame) return null;
+    summaries.get(frame)?.abort();
+    if (location === null) return null;
+    const controller = new AbortController();
+    summaries.set(frame, controller);
+    const sender = event.sender;
+    const abort = () => controller.abort();
+    sender.once('destroyed', abort);
+    try {
+      return await summarizeFile(location, AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]), process.env, undefined, preferences);
+    } catch {
+      return controller.signal.aborted ? null : { reason: 'Local summary generation timed out.' };
+    } finally {
+      sender.removeListener('destroyed', abort);
+      if (summaries.get(frame) === controller) summaries.delete(frame);
+    }
+  });
   ipcMain.handle('fm:search-contents', async (_event, values, query) => {
     try { return await searchFileContents(values, query); }
     catch (error) { throw new Error(describeError(error)); }
+  });
+  const folderSearches = new WeakMap();
+  ipcMain.handle('fm:search-folder', async (event, value, query, includeContents) => {
+    const frame = event.senderFrame;
+    if (!frame) return null;
+    const request = {};
+    folderSearches.set(frame, request);
+    if (!query) return null;
+    try {
+      return await searchFolder(value, query, includeContents === true,
+        () => frame.detached || folderSearches.get(frame) !== request);
+    } catch (error) { throw new Error(describeError(error)); }
   });
   ipcMain.handle('fm:analyze-storage', async (_event, value) => {
     try { return await analyzeStorage(value); }
@@ -194,6 +272,29 @@ app.whenReady().then(() => {
   ipcMain.handle('fm:copy-many', async (_event, sources, destinationDirectory) => {
     try { return await copyItems(sources, destinationDirectory); }
     catch (error) { throw new Error(describeError(error)); }
+  });
+  const pendingTrash = new Set();
+  ipcMain.handle('fm:trash', async (event, value) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (!owner || !validPath(value) || !path.isAbsolute(value)) throw new Error('Invalid path for Trash.');
+    const location = path.resolve(value);
+    if (pendingTrash.has(owner.id)) return 'canceled';
+    const ownerId = owner.id;
+    pendingTrash.add(ownerId);
+    try {
+      const destination = process.platform === 'win32' ? 'Recycle Bin' : 'Trash';
+      return await trashItem(location, async (target, isDirectory) => {
+        const action = `Move to ${destination}`;
+        const { response } = await dialog.showMessageBox(owner, {
+          type: 'warning', title: action,
+          message: `Move “${path.basename(target)}” to ${destination}?`,
+          detail: isDirectory ? `This includes everything inside the folder.\n\n${target}` : target,
+          buttons: ['Cancel', action], defaultId: 0, cancelId: 0, noLink: true
+        });
+        return response === 1 && !owner.isDestroyed() && Boolean(event.senderFrame);
+      }, target => shell.trashItem(target));
+    } catch (error) { throw new Error(describeError(error)); }
+    finally { pendingTrash.delete(ownerId); }
   });
   ipcMain.handle('fm:rename', async (_event, source, nextName) => {
     try { return await renameItem(source, nextName); }
