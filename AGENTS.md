@@ -12,6 +12,8 @@ Planning and visual exploration. Read [PROJECT_PLAN.md](PROJECT_PLAN.md) and [de
 
 ## Working principles
 
+- Do not automatically launch Sorlo/Electron smoke or shadow test windows after changes. Run those only when the user explicitly requests them. Prefer noninteractive checks and report GUI coverage honestly.
+
 - Make file safety the first engineering priority. Never silently overwrite, delete, move, or upload user files.
 - Keep filesystem operations behind a typed, testable backend boundary. The interface must not infer success before the operating system confirms it.
 - Handle denied access, file collisions, concurrent changes, symlinks, network volumes, removable drives, and Unicode paths explicitly.

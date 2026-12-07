@@ -216,6 +216,7 @@ async function previewRegularFile(location, stat, read = limit => readBounded(lo
       const buffer = await read(stat.size);
       return extension === '.docx' ? parseDocx(buffer) : parsePptx(buffer);
     } catch (error) {
+      if (['EACCES', 'EPERM', 'ENOENT', 'ENOTDIR'].includes(error.code)) throw error;
       return { type: 'error', code: /password-protected/i.test(error.message) ? 'locked' : 'malformed', message: error.message || 'This document could not be previewed.' };
     }
   }

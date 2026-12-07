@@ -29,7 +29,7 @@
 .file-row.dragging { opacity:.45; transform:none; transition:none; }
 .file-row { cursor:grab; }
 .file-viewport.internal-dragging, .file-viewport.internal-dragging .file-row { cursor:grabbing; }
-.context-menu[hidden], .task-preview-modal[hidden] { display:none; }
+.context-menu[hidden] { display:none; }
 .context-menu [hidden] { display:none !important; }
 .context-menu { position:fixed; z-index:10000; width:226px; padding:6px; border:1px solid #43515c; border-radius:7px; background:#20272c; box-shadow:0 16px 40px #000a; color:#f7f9fb; }
 .context-search { height:30px; display:flex; align-items:center; gap:7px; margin:1px 2px 6px; padding:0 8px; border:1px solid #4d6070; border-radius:4px; background:#182026; color:#a9c4d6; }
@@ -44,19 +44,9 @@
 .context-menu .task-separator { margin-top:7px; }
 .context-menu .context-task { color:#fff; background:#283442; }
 .context-menu .context-task b { margin-right:7px; color:#7fc3ff; font-size:14px; }
-.task-preview-modal { position:fixed; inset:0; z-index:10001; display:grid; place-items:center; padding:28px; background:#090d11cc; backdrop-filter:blur(3px); }
-.task-preview-card { width:min(1180px,94vw); max-height:92vh; overflow:auto; border:1px solid #46535e; border-radius:10px; background:#1b2227; box-shadow:0 24px 70px #000d; color:#f7f9fb; }
-.task-preview-card header { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; padding:18px 20px 16px; border-bottom:1px solid #39444d; }
-.task-preview-card h2 { margin:3px 0 2px; font:700 24px/1.1 Georgia,serif; }
-.task-preview-card header p, .task-preview-card footer p { margin:0; color:#b9c7d0; font-size:12px; }
-.preview-kicker { color:#80c4ff; font-size:9px; font-weight:800; letter-spacing:1.15px; }
-.task-preview-card header button { width:32px; height:32px; border:0; border-radius:5px; background:#2a333a; color:#fff; font-size:21px; }
-.task-preview-card img { display:block; width:100%; height:auto; background:#11171c; }
-.task-preview-card footer { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:13px 20px; border-top:1px solid #39444d; }
-.task-preview-card footer button { border:1px solid #5aaef0; border-radius:5px; padding:8px 13px; background:#2d86cb; color:#fff; font-weight:700; }
 @media (forced-colors: active) {
   .file-icon, .selected-card-icon, .detail-icon, .drive-letter { color: CanvasText; }
-  .context-menu, .task-preview-card { border:1px solid CanvasText; }
+  .context-menu { border:1px solid CanvasText; }
 }
 
 :is(.file-icon, .detail-icon, .selected-card-icon)[data-folder-color="blue"] { color: #66c3ff; }

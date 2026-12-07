@@ -383,15 +383,27 @@ async function createFolder(parentInput, name) {
 async function previewFile(input) {
   if (!validPath(input)) throw new Error('Invalid preview path.');
   const location = expandPath(input);
-  const stat = await fs.promises.lstat(location);
-  if (stat.isSymbolicLink()) return { type: 'unsupported', reason: 'Links are not read for preview.' };
-  if (stat.isDirectory()) {
-    const entries = await listChildren(location, '', 40);
-    const folders = entries.filter(entry => entry.isDirectory).length;
-    const files = entries.length - folders;
-    return { type: 'folder', entries: entries.map(entry => ({ name: entry.name, kind: entry.kind, isDirectory: entry.isDirectory })), folders, files, limited: entries.length >= 40 };
+  try {
+    const stat = await fs.promises.lstat(location);
+    if (stat.isSymbolicLink()) return { type: 'unsupported', reason: 'Links are not read for preview.' };
+    if (stat.isDirectory()) {
+      const entries = await listChildren(location, '', 40);
+      const folders = entries.filter(entry => entry.isDirectory).length;
+      const files = entries.length - folders;
+      return { type: 'folder', entries: entries.map(entry => ({ name: entry.name, kind: entry.kind, isDirectory: entry.isDirectory })), folders, files, limited: entries.length >= 40 };
+    }
+    return await previewRegularFile(location, stat);
+  } catch (error) {
+    if (['EACCES', 'EPERM'].includes(error.code)) return {
+      type: 'error', code: 'access-denied', systemCode: error.code,
+      message: 'The operating system denied permission to preview this item. Check its permissions and allow Sorlo access to its location, then retry.'
+    };
+    if (['ENOENT', 'ENOTDIR'].includes(error.code)) return {
+      type: 'error', code: 'missing', systemCode: error.code,
+      message: 'This item is no longer available at this location. It may have been moved, removed, or disconnected.'
+    };
+    throw error;
   }
-  return previewRegularFile(location, stat);
 }
 
 async function searchFileContents(inputs, query) {

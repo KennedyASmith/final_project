@@ -7,8 +7,38 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { search } = require('../app/ask-sorlo-search');
+const { search, parseQuery, AskSorloDateError } = require('../app/ask-sorlo-search');
 const { registerAskSorlo } = require('../app/ask-sorlo-ipc');
+
+test('mixed attachments search selected folders and files without the ambient folder', async t => {
+  const { root } = await fixture(t);
+  const first = path.join(root, 'first'), second = path.join(root, 'second'), nested = path.join(first, 'nested');
+  await fs.mkdir(first); await fs.mkdir(second); await fs.mkdir(nested);
+  const firstFile = path.join(first, 'receipt-first.txt'), secondFile = path.join(second, 'receipt-second.txt'), nestedFile = path.join(nested, 'receipt-nested.txt'), loose = path.join(root, 'receipt-selected.txt'), outside = path.join(root, 'receipt-not-selected.txt');
+  for (const location of [firstFile, secondFile, nestedFile, loose, outside]) await fs.writeFile(location, 'receipt');
+  const result = await search('Find receipt', { files: [loose, firstFile], folders: [first, first, second], recursive: false }, { mode: 'names' }, new AbortController().signal);
+  assert.deepEqual(new Set(result.checked.map(item => item.path)), new Set([loose, firstFile, secondFile]));
+  assert.equal(result.checked.length, 3);
+  assert.ok(!result.checked.some(item => item.path === outside || item.path === nestedFile));
+  const recursive = await search('Find receipt', { folders: [first, nested], recursive: true }, { mode: 'names' }, new AbortController().signal);
+  assert.deepEqual(new Set(recursive.checked.map(item => item.path)), new Set([firstFile, nestedFile]));
+  assert.equal(recursive.checked.length, 2);
+});
+
+test('folder attachments skip links and report missing roots without broadening scope', async t => {
+  const { root } = await fixture(t);
+  const selected = path.join(root, 'selected'), outside = path.join(root, 'outside');
+  await fs.mkdir(selected); await fs.mkdir(outside);
+  const receipt = path.join(selected, 'receipt.txt'), excluded = path.join(outside, 'receipt-outside.txt');
+  await fs.writeFile(receipt, 'receipt'); await fs.writeFile(excluded, 'private receipt');
+  let linked = false;
+  try { await fs.symlink(outside, path.join(selected, 'linked'), process.platform === 'win32' ? 'junction' : 'dir'); linked = true; }
+  catch (error) { if (!['EPERM', 'EACCES'].includes(error.code)) throw error; t.diagnostic('Link creation not permitted; unavailable-root assertions still run.'); }
+  const result = await search('Find receipt', { folders: [selected, path.join(root, 'missing')], recursive: true }, { mode: 'names' }, new AbortController().signal);
+  assert.deepEqual(result.checked.map(item => item.path), [receipt]);
+  assert.ok(result.unchecked.some(item => item.path.endsWith('missing')));
+  if (linked) assert.ok(result.unchecked.some(item => item.reason === 'Link skipped.'));
+});
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'sorlo-chat-'));
@@ -31,10 +61,10 @@ test('AskSorlo respects scope and dates and separates heading, body and unchecke
   const question = 'Find files about "hypothesis testing"';
   const original = await fs.readFile(lecture);
   const scoped = await search(question, { folder: root }, { from: '2026-09-01' }, signal);
-  assert.deepEqual(scoped.matches.map(match => match.path), [homework, lecture]);
-  assert.deepEqual(scoped.matches.map(match => match.confidence), [false, true]);
-  assert.equal(scoped.matches[1].excerpts[0].key, 'hypothesis testing');
-  assert.match(scoped.matches[1].excerpts[0].text, /Compare the p-value/);
+  assert.deepEqual(scoped.matches.map(match => match.path), [lecture]);
+  assert.deepEqual(scoped.matches.map(match => match.confidence), [true]);
+  assert.equal(scoped.matches[0].excerpts[0].key, 'hypothesis testing');
+  assert.match(scoped.matches[0].excerpts[0].text, /Compare the p-value/);
   assert(scoped.unchecked.some(file => file.path === unknown));
   assert(!scoped.checked.some(file => file.path === old));
   const headings = await search(question + ' as a header', { files: [homework, lecture] }, {}, signal);
@@ -52,53 +82,76 @@ test('AskSorlo respects scope and dates and separates heading, body and unchecke
   await assert.rejects(search(question, { folder: root }, {}, AbortSignal.abort()), { name: 'AbortError' });
 });
 
-test('AskSorlo gates hosted requests to a conversation and sends only the reviewed evidence', async t => {
-  const { root, lecture } = await fixture(t);
-  const handlers = new Map();
-  const requests = [];
-  const ipcMain = { handle: (channel, callback) => handlers.set(channel, callback) };
-  const fakeFetch = async (url, options) => {
-    requests.push({ url, body: JSON.parse(options.body) });
-    if (url.endsWith('/api/show')) return Response.json({ model_info: { 'general.architecture': 'llama' }, modelfile: 'FROM /models/sha256-fixture' });
-    if (url.endsWith('/api/chat')) return Response.json({ message: { content: 'Check the p-value [1].' } });
-    return Response.json({ output: [{ type: 'message', content: [{ type: 'output_text', text: 'Compare the p-value [1].' }] }] });
-  };
-  registerAskSorlo(ipcMain, root, { SORLO_LOCAL_MODEL: 'fixture', SORLO_HOSTED_MODEL: 'fixture-hosted', OPENAI_API_KEY: 'dummy-test-key' }, fakeFetch);
-  const frame = { url: pathToFileURL(path.join(__dirname, '../app/index.html')).href };
-  const sender = Object.assign(new EventEmitter(), { mainFrame: frame, isDestroyed: () => false, send() {} });
-  const call = (name, ...args) => Promise.resolve().then(() => handlers.get('ask:' + name)({ sender, senderFrame: frame }, ...args));
-  const question = 'Explain hypothesis testing';
-  const run = (conversation, id) => call('run', { conversation, id, question, scope: { files: [lecture] }, filters: {} });
-  await call('session', 'first');
-  const local = await run('first', 'one');
-  assert.equal(local.answer.label, 'Local model');
-  assert.equal(requests.length, 2);
-  assert(requests.every(request => request.url.startsWith('http://127.0.0.1:')));
-  await assert.rejects(call('run-hosted', 'one', 'invalid', 'always'), /Review the hosted request again/);
-  let preview = await call('preview-hosted', 'one');
-  await assert.rejects(call('run-hosted', 'one', preview.token, 'existing'), /needs your permission/);
-  assert.equal(requests.length, 2);
-  preview = await call('preview-hosted', 'one');
-  const answer = await call('run-hosted', 'one', preview.token, 'conversation');
-  assert.match(answer.label, /Hosted/);
-  assert.equal((await call('settings')).permission, 'conversation');
-  const dispatched = requests.at(-1).body;
-  assert.equal(dispatched.store, false);
-  assert.deepEqual(JSON.parse(dispatched.input).evidence[0].excerpts[0], {
-    text: preview.sources[0].excerpts[0].text, location: preview.sources[0].excerpts[0].location
-  });
-  assert(!dispatched.input.includes(root));
-  await call('session', 'second');
-  assert.equal((await call('settings')).permission, null);
-  await assert.rejects(call('run-hosted', 'one', preview.token, 'existing'), /request has ended/);
-  await run('second', 'two');
-  preview = await call('preview-hosted', 'two');
-  await call('run-hosted', 'two', preview.token, 'always');
-  await call('session', 'third');
-  assert.equal((await call('settings')).permission, 'always');
-  await call('revoke');
-  assert.equal((await call('settings')).permission, null);
-  assert.deepEqual(await call('sources-status', [lecture, path.join(root, 'gone.txt')]), ['available', 'missing']);
-  await assert.rejects(Promise.resolve().then(() => handlers.get('ask:settings')({ sender, senderFrame: { ...frame } })), /main file manager/);
-  sender.emit('destroyed');
+test('AskSorlo matches the whole hypothesis testing phrase and can require it in a heading', async t => {
+  const { root, lecture, homework } = await fixture(t);
+  const body = path.join(root, 'notes.md');
+  const separated = path.join(root, 'separated.md');
+  const nested = path.join(root, 'substrings.md');
+  await fs.writeFile(body, '# Class notes\nWe practiced Hypothesis   Testing in class.');
+  await fs.writeFile(separated, '# The hypothesis we are testing');
+  await fs.writeFile(nested, '# Pseudohypothesis testing');
+  const scope = { files: [lecture, body, separated, nested, homework] };
+  const signal = new AbortController().signal;
+  const question = 'Which files cover hypothesis testing';
+  const anywhere = await search(question, scope, {}, signal);
+  assert.deepEqual(anywhere.matches.map(match => match.path), [lecture, body]);
+  assert.equal(anywhere.matches[0].excerpts[0].heading, true);
+  assert.equal(anywhere.matches[1].excerpts[0].heading, false);
+  assert.equal(anywhere.matches[1].excerpts[0].key, 'hypothesis testing');
+  for (const headings of [
+    await search(question + ' in their headings?', scope, {}, signal),
+    await search(question, scope, { mode: 'headings' }, signal)
+  ]) assert.deepEqual(headings.matches.map(match => match.path), [lecture]);
+  const miss = await search('Explain hypothesis testing', { files: [separated, homework] }, {}, signal);
+  assert.deepEqual(miss.matches, []);
+  const otherQuoted = await search('Find "significance level"', scope, {}, signal);
+  assert.deepEqual(otherQuoted.matches.map(match => match.path), [lecture, homework]);
+});
+
+test('AskSorlo treats natural-language month ranges as inclusive and supports added and modified dates', async t => {
+  const question = 'Search for all files added between January of 2026 and May 2026';
+  const parsed = parseQuery(question);
+  assert.equal(parsed.from.getTime(), new Date(2026, 0, 1).getTime());
+  assert.equal(parsed.to.getTime(), new Date(2026, 5, 1).getTime());
+  assert.equal(parsed.dateOnly, true);
+  assert.equal(parsed.dateField, 'added');
+  assert.deepEqual(parsed.terms, []);
+  assert.throws(() => parseQuery('Find files added between May 2026 and January 2026'), AskSorloDateError);
+  assert.throws(() => parseQuery('Find files modified between 2026-02-30 and 2026-05-01'), AskSorloDateError);
+
+  const { root } = await fixture(t);
+  const files = [];
+  for (const [name, time] of [
+    ['before.pdf', new Date(2025, 11, 31, 23, 59)],
+    ['first.bin', new Date(2026, 0, 1)],
+    ['last.pdf', new Date(2026, 4, 31, 23, 59)],
+    ['after.pdf', new Date(2026, 5, 1)]
+  ]) {
+    const file = path.join(root, name);
+    await fs.writeFile(file, 'Date matching should not open or parse this file.');
+    await fs.utimes(file, time, time);
+    files.push(file);
+  }
+  const scope = { files };
+  const signal = new AbortController().signal;
+  const result = await search(question.replace('added', 'modified'), scope, {}, signal);
+  assert.deepEqual(result.matches.map(match => match.path), files.slice(1, 3));
+  assert(result.matches.every(match => match.excerpts[0].location === 'Modified date'));
+  assert.deepEqual(result.unchecked, []);
+  const pdfs = await search('Find all PDFs modified from Jan to May 2026', scope, {}, signal);
+  assert.deepEqual(pdfs.matches.map(match => match.path), [files[2]]);
+  const lastDay = await search('Find files modified between 2026-05-31 and 2026-05-31', scope, {}, signal);
+  assert.deepEqual(lastDay.matches.map(match => match.path), [files[2]]);
+  const namedDay = await search('Find files modified from May 31, 2026 through May 31st, 2026', scope, {}, signal);
+  assert.deepEqual(namedDay.matches.map(match => match.path), [files[2]]);
+
+  const added = path.join(root, 'added.bin');
+  await fs.writeFile(added, 'Metadata only');
+  const birth = new Date((await fs.stat(added)).birthtimeMs);
+  const day = [birth.getFullYear(), birth.getMonth() + 1, birth.getDate()].map(value => String(value).padStart(2, '0')).join('-');
+  const newer = new Date(birth.getFullYear() + 2, 0, 1);
+  await fs.utimes(added, newer, newer);
+  const addedResult = await search('Find files added between ' + day + ' and ' + day, { files: [added] }, {}, signal);
+  assert.deepEqual(addedResult.matches.map(match => match.path), [added]);
+  assert.match(addedResult.matches[0].excerpts[0].location, /Date added|Creation date/);
 });

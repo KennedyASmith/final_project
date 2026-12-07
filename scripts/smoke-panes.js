@@ -140,8 +140,11 @@ const assert = require('node:assert/strict');
     await dragTab(pane.locator('#tabs .tab').filter({ hasText: 'Child' }), page.locator('#tabs'));
     await page.locator('#tabs .tab').filter({ hasText: 'Child' }).waitFor();
     assert.equal(await pane.locator('#tabs .tab').filter({ hasText: 'Child' }).count(), 0, 'tab moves back to original pane');
+    assert.equal(await page.locator('#pane-dock-overlay').evaluate(el => el.classList.contains('visible')), false, 'dock targets disappear after a secondary tab moves into the primary tab bar');
     await dragTab(pane.locator('#tabs .tab').first(), page.locator('#tabs'));
     await page.waitForFunction(() => { const frame = document.querySelector('.pane-frame'); return !frame || !frame.closest('.browser') || frame.closest('.browser').hidden; });
+
+    assert.equal(await page.locator('#pane-dock-overlay').evaluate(el => el.classList.contains('visible')), false, 'dock targets disappear when the source pane closes after its final tab moves');
 
     const childTab = page.locator('#tabs .tab').filter({ hasText: 'Child' });
     await childTab.click({ button: 'right' });
@@ -165,7 +168,7 @@ const assert = require('node:assert/strict');
     await page.mouse.move(resizedDivider.x + resizedDivider.width / 2, resizedDivider.y + 80);
     await page.mouse.down(); await page.mouse.move(resizedDivider.x + resizedDivider.width / 2 - 60, resizedDivider.y + 80, { steps: 8 }); await page.mouse.up();
 
-    await page.locator('#duplicate-tab').click();
+    await page.locator('body').evaluate(body => body.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ctrlKey: true, metaKey: true, shiftKey: true, bubbles: true, cancelable: true })));
     const dockedCount = await page.locator('.docked-browser .pane-frame').count();
     const toDock = page.locator('#tabs .tab').last();
     const sourceRect = await toDock.boundingBox();

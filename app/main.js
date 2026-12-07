@@ -1,11 +1,12 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, shell, nativeTheme, clipboard, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, nativeTheme, clipboard, nativeImage, dialog, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { describeError, validPath, expandPath, completeDirectories, listChildren, inspectFolder, getPlaces, getDrives, statEntry, moveItem, moveItems, copyItems, renameItem, createFolder, previewFile, searchFileContents, analyzeStorage } = require('./file-service');
 const { registerFavoritesHandlers } = require('./favorites-service');
 const { registerAskSorlo } = require('./ask-sorlo-ipc');
+const { registerFolderTasks } = require('./tasks/ipc');
 
 const scans = new Map();
 const watchers = new Map();
@@ -100,16 +101,19 @@ function createWindow(initialPath = '') {
   win.loadFile(path.join(__dirname, 'index.html'), initialPath ? { query: { path: initialPath } } : undefined);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', event => event.preventDefault());
+  // BrowserWindow.webContents cannot be accessed after the native window closes.
+  const contents = win.webContents;
   win.on('closed', () => {
-    for (const state of scans.values()) if (state.owner === win.webContents) state.canceled = true;
-    for (const [id, record] of watchers) if (record.sender === win.webContents) stopWatch(id);
+    for (const state of scans.values()) if (state.owner === contents) state.canceled = true;
+    for (const [id, record] of watchers) if (record.sender === contents) stopWatch(id);
   });
 }
 
 app.whenReady().then(() => {
   if (process.platform === 'darwin') app.dock.setIcon(path.join(__dirname, 'assets', 'sorlo-app-icon.png'));
   registerFavoritesHandlers(ipcMain, path.join(app.getPath('userData'), 'favorites.json'));
-  registerAskSorlo(ipcMain, app.getPath('userData'));
+  registerAskSorlo(ipcMain, { storagePath: path.join(app.getPath('userData'), 'ask-sorlo-credentials.json'), safeStorage, openExternal: url => shell.openExternal(url), trashItem: location => shell.trashItem(location) });
+  registerFolderTasks(ipcMain, { storagePath: path.join(app.getPath('userData'), 'folder-tasks.json'), dialog, BrowserWindow });
   ipcMain.handle('fm:places', getPlaces);
   ipcMain.handle('fm:drives', getDrives);
   ipcMain.handle('fm:complete-directories', async (_event, value) => {
