@@ -34,6 +34,9 @@ const { getDrives } = require('../app/file-service');
     const childEnv = { ...process.env }; delete childEnv.ELECTRON_RUN_AS_NODE;
     electron = await _electron.launch({ executablePath: require('electron'), args: [root], cwd: root, env: childEnv });
     const page = await electron.firstWindow();
+    await page.evaluate(() => {
+      if (document.getElementById('sorlo-setup').open) document.getElementById('setup-skip').click();
+    });
     for (const drive of await getDrives()) {
       await page.waitForFunction(expected => [...document.querySelectorAll('.place')].some(button => button.dataset.path === expected), drive.path, { timeout: 10000 });
     }

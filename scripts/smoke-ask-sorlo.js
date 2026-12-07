@@ -39,14 +39,27 @@ async function smoke() {
     const run = code => win.webContents.executeJavaScript(code);
     await waitFor(() => run("document.getElementById('folder-title')?.textContent === 'files' && Boolean(window.askSorlo)"), 'The file manager did not load the fixture.');
     const appearance = await run(`(() => {
-      document.getElementById('command-display').click();
-      const select = document.getElementById('theme-select');
+      const $ = id => document.getElementById(id);
+      if (!$('sorlo-setup').open) throw Error('The first-run setup did not open.');
+      $('setup-name').value = 'Taylor';
+      $('setup-next').click();
+      const select = $('setup-display-controls').querySelector('select');
       select.value = 'cloud';
       select.dispatchEvent(new Event('change'));
-      document.getElementById('close-display').click();
+      $('setup-next').click();
+      document.querySelector('[name=setup-use][value=school]').click();
+      if (!$('setup-workflow-list').textContent.includes('Review course downloads')) throw Error('The school workflow was not suggested.');
+      $('setup-next').click();
+      if (!$('setup-ai-title').textContent.includes('Ask Sorlo')) throw Error('The provider setup introduction is missing.');
+      $('setup-next').click();
       return { theme: document.documentElement.dataset.theme, saved: localStorage.getItem('sorlo.theme') };
     })()`);
     assert.deepEqual(appearance, { theme: 'cloud', saved: 'cloud' });
+    await win.reload();
+    await waitFor(() => run("document.getElementById('folder-title')?.textContent === 'files' && Boolean(window.sorloSetup)"), 'The explorer did not reload.');
+    assert.equal(await run("document.getElementById('sorlo-setup').open"), false);
+    const setup = await run("window.sorloSetup.preferences()");
+    assert.deepEqual(setup, { name: 'Taylor', uses: ['school'] });
 
     if (checkOCR) {
       const helper = path.resolve(__dirname, '../build/ask-sorlo-apple-text');

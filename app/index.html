@@ -18,7 +18,9 @@
   <script defer src="tasks/port-types.js"></script>
   <script defer src="tasks/canvas-geometry.js"></script>
   <script defer src="task-editor.js"></script>
+  <link rel="stylesheet" href="onboarding.css">
   <script defer src="renderer.js"></script>
+  <script defer src="onboarding.js"></script>
 </head>
 <body>
   <svg class="svg-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -69,7 +71,7 @@
         <button id="search-toggle" class="search-toggle" type="button" aria-label="Search this folder" title="Search this folder" aria-expanded="false" aria-controls="folder-search"><svg aria-hidden="true"><use href="#i-search"/></svg></button>
         <div id="folder-search" class="search-wrap"><button id="close-folder-search" class="search-close" type="button" aria-label="Close search" title="Back to folder navigation"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7M7 12h14"/></svg></button><svg aria-hidden="true"><use href="#i-search"/></svg><label class="sr-only" for="filter-input">Search this folder</label><input id="filter-input" type="search" placeholder="Search this folder" autocomplete="off"><button id="search-contents" type="button" aria-pressed="false" aria-label="Search words inside files" title="Search words inside files">Aa</button><button id="clear-search" type="button" aria-label="Clear search and filters" title="Clear search and filters" hidden>×</button><button id="toggle-filters" type="button" aria-expanded="false" aria-controls="filter-panel" title="Show filters">☷<span class="sr-only">Show filters</span></button></div>
       </div>
-      <section id="filter-panel" class="filter-panel" aria-label="File filters" hidden><details class="date-filter-dropdown"><summary>Filter by date</summary><div class="date-filter-popover"><label>From date<input id="filter-from" type="date"></label><label>To date<input id="filter-to" type="date"></label></div></details><label>File type<select id="filter-kind"><option value="">All types</option><option value="folder">Folders</option><option value="document">Documents and text</option><option value="image">Images</option><option value="video">Video</option><option value="audio">Audio</option><option value="archive">Archives</option></select></label><button id="apply-filters" type="button">Apply</button><button id="clear-filters" type="button" title="Clear search and filters">Clear all</button><span id="filter-disclosure">Use the Aa button in Search this folder to search words inside supported local text files.</span></section>
+      <section id="filter-panel" class="filter-panel" aria-label="File filters" hidden><details class="date-filter-dropdown"><summary>Filter by date</summary><div class="date-filter-popover"><label>From date<input id="filter-from" type="date"></label><label>To date<input id="filter-to" type="date"></label></div></details><label>File type<select id="filter-kind"><option value="">All types</option><option value="folder">Folders</option><option value="document">Documents and text</option><option value="image">Images</option><option value="video">Video</option><option value="audio">Audio</option><option value="archive">Archives</option></select></label><button id="apply-filters" type="button">Apply</button><button id="clear-filters" type="button" title="Clear search and filters">Clear all</button><span id="filter-disclosure">Use the Aa button in Search files and folders to search words inside supported local text files.</span></section>
       <div class="command-bar" aria-label="Folder commands">
         <div class="command-group command-primary"><button id="new-folder" type="button" aria-label="New folder" title="Create a folder"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-add"/></svg><span class="command-label">New folder</span></button></div>
         <div class="command-separator" aria-hidden="true"></div>
@@ -79,7 +81,7 @@
         <div class="command-group command-view"><button id="review-storage" type="button" aria-label="Review unused files" title="Review large and older files" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg><span class="sr-only">Review unused files</span></button><button id="command-sort" type="button" aria-label="Sort files" aria-haspopup="menu" aria-expanded="false" title="Sort files"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sort"/></svg><span class="command-label">Sort</span><b aria-hidden="true">⌄</b></button><button id="command-layout" type="button" aria-label="Choose layout" aria-haspopup="menu" aria-expanded="false" title="Choose layout"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-layout"/></svg><span class="command-label">View</span><b aria-hidden="true">⌄</b></button><button id="command-display" type="button" aria-label="Display" aria-controls="display-panel" aria-expanded="false" title="Display"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-desktop"/></svg><span class="command-label">Display</span></button><button id="toggle-split" type="button" aria-label="Split view" aria-pressed="false" title="Open split view"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-split"/></svg><span class="sr-only">Split view</span></button><button id="command-refresh" type="button" aria-label="Refresh folder" title="Refresh folder"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-refresh"/></svg><span class="sr-only">Refresh</span></button><button id="command-details" type="button" aria-label="Details pane" title="Show or hide details pane"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-details"/></svg><span class="sr-only">Details pane</span></button></div>
       </div>
       <section id="display-panel" class="display-panel" role="tabpanel" aria-labelledby="display-tab" hidden>
-        <header class="display-header"><h2>Display</h2><button id="close-display" type="button" aria-label="Close Display tab">Done</button></header>
+        <header class="display-header"><h2>Display</h2><button id="open-setup" type="button">Sorlo setup</button><button id="close-display" type="button" aria-label="Close Display tab">Done</button></header>
         <div class="display-settings">
           <fieldset class="appearance-controls"><legend>Appearance</legend>
             <label for="theme-select"><span id="theme-label">Theme</span><select id="theme-select" aria-labelledby="theme-label">
@@ -114,6 +116,49 @@
             <label for="background-select">File area<select id="background-select" aria-label="File area">
               <option value="theme">Theme default</option><option value="paper">Paper</option><option value="sand">Sand</option>
               <option value="mist">Mist</option><option value="animated">Animated gradient</option><option value="slate">Slate</option><option value="black">Black</option>
+              <option value="custom" disabled>Custom image</option>
+            </select></label>
+            <button id="choose-background" type="button">Choose background image…</button>
+            <button id="reset-background" type="button" disabled>Reset background</button>
+            <label id="background-visibility-control" hidden>Background visibility
+              <input id="background-visibility" type="range" min="0" max="100" step="5" value="65" aria-valuetext="65%">
+            </label>
+            <label id="background-fit-control" hidden>Image fit<select id="background-fit">
+              <option value="fill">Fill</option><option value="fit">Fit</option><option value="center">Center</option>
+            </select></label>
+            <label id="background-position-control" hidden>Image position<select id="background-position">
+              <option value="center">Center</option><option value="top">Top</option><option value="bottom">Bottom</option><option value="left">Left</option><option value="right">Right</option>
+            </select></label>
+            <span id="background-status" role="status"></span>
+          </fieldset>
+          <fieldset class="appearance-controls"><legend>Startup &amp; workspace</legend>
+            <span id="startup-folder-path">Home</span>
+            <button id="choose-startup-folder" type="button">Choose startup folder…</button>
+            <button id="use-home-startup" type="button">Use Home</button>
+            <label class="setting-checkbox"><input id="restore-workspace" type="checkbox"> Restore tabs and split panes</label>
+            <span id="startup-status" role="status"></span>
+          </fieldset>
+          <fieldset class="appearance-controls"><legend>Sidebar</legend>
+            <label>Location<select id="sidebar-location"></select></label>
+            <button id="toggle-sidebar-location" type="button" disabled>Hide location</button>
+            <label>Favorite<select id="sidebar-favorite"></select></label>
+            <label>Group<input id="favorite-group" type="text" maxlength="40" placeholder="School, Personal…"></label>
+            <button id="save-favorite-group" type="button" disabled>Save group</button>
+            <div class="setting-buttons"><button id="favorite-up" type="button" disabled>Move up</button><button id="favorite-down" type="button" disabled>Move down</button></div>
+          </fieldset>
+          <fieldset class="appearance-controls"><legend>Folder views</legend>
+            <label class="setting-checkbox"><input id="remember-folder-views" type="checkbox"> Remember each folder’s view</label>
+            <span>List columns</span>
+            <label class="setting-checkbox"><input type="checkbox" data-column-setting="modified" checked> Modified</label>
+            <label class="setting-checkbox"><input type="checkbox" data-column-setting="kind" checked> Kind</label>
+            <label class="setting-checkbox"><input type="checkbox" data-column-setting="size" checked> Size</label>
+          </fieldset>
+          <fieldset class="appearance-controls"><legend>Local AI</legend>
+            <label>Ollama model<input id="local-model-setting" type="text" maxlength="128" placeholder="Use launch setting" spellcheck="false" autocomplete="off"></label>
+            <button id="save-local-model" type="button">Save model</button>
+            <span id="local-model-status" role="status"></span>
+            <label>Summary style<select id="summary-style">
+              <option value="balanced">Overview and key points</option><option value="brief">Brief overview</option><option value="actions">Deadlines and next steps</option>
             </select></label>
           </fieldset>
           <fieldset class="display-widgets"><legend>Widgets</legend>
@@ -129,8 +174,8 @@
       <div class="workspace"><section id="primary-browser" class="browser" aria-labelledby="folder-title">
         <h1 id="folder-title" class="sr-only">Files</h1><span id="folder-subtitle" class="sr-only">Choose a location</span>
         <div class="table-head" role="group" aria-label="Sort files"><button type="button" data-sort="name">Name <span class="sort-mark" aria-hidden="true"></span></button><button type="button" data-sort="modified">Modified <span class="sort-mark" aria-hidden="true"></span></button><button type="button" data-sort="kind">Kind <span class="sort-mark" aria-hidden="true"></span></button><button type="button" data-sort="size">Size <span class="sort-mark" aria-hidden="true"></span></button></div>
-        <div id="file-viewport" class="file-viewport" role="listbox" aria-label="Files" tabindex="0" aria-multiselectable="true"><div id="file-spacer" class="file-spacer"><div id="visible-rows" class="visible-rows"></div></div><div id="empty-state" class="empty-state">Choose a location to browse files.</div></div>
-        <footer class="status"><span id="status-text" role="status" aria-live="polite">Ready</span><span id="item-count"></span></footer>
+        <div id="file-viewport" class="file-viewport" role="listbox" aria-label="Files" tabindex="0" aria-multiselectable="true"><div id="file-spacer" class="file-spacer"><div id="visible-rows" class="visible-rows"></div></div><div id="empty-state" class="empty-state"><span>Choose a location to browse files.</span></div></div>
+        <footer class="status"><span id="status-text" role="status" aria-live="polite">Ready</span><span class="status-meta"><span id="item-count"></span><time id="explorer-clock"></time></span></footer>
       </section><div id="pane-resizer" class="pane-resizer" role="separator" aria-orientation="vertical" aria-label="Resize details pane" tabindex="0"></div>
       <section id="secondary-browser" class="browser secondary-browser" aria-label="Secondary folder pane" hidden>
         <div class="secondary-pane-bar"><div id="secondary-tabs" class="secondary-tabs" role="tablist" aria-label="Secondary folder tabs"></div><button id="secondary-new-tab" type="button" title="Open current folder in a new secondary tab" aria-label="Open current folder in a new secondary tab">+</button></div>
@@ -185,7 +230,7 @@
             </form>
           </div>
         </section>
-        <div id="assistant-view" class="assistant-view hidden"><div class="eyebrow" id="selection-label">SELECTED FILE · 0</div><div id="assistant-selection" class="selected-card empty-selection">Select a file to see its context here.</div><p class="access-note">Nothing is uploaded from Notes. Summaries are generated locally from bounded previews.</p><div class="eyebrow note-label">YOUR NOTE</div><textarea id="assistant-note" rows="4" placeholder="Add a private note about the selected file or folder" disabled></textarea><div class="assistant-actions"><button id="save-note" type="button" disabled>Save note</button><button id="generate-summary" type="button" disabled>Generate local summary</button></div><div class="eyebrow summary-label">SORLO LOCAL SUMMARY</div><div id="assistant-summary" class="local-summary">Select one item to create a summary.</div></div>
+        <div id="assistant-view" class="assistant-view hidden"><div class="eyebrow" id="selection-label">SELECTED FILE · 0</div><div id="assistant-selection" class="selected-card empty-selection">Select a file to see its context here.</div><p class="access-note">Generate local summary uses Ollama on this device to summarize readable text from the selected file.</p><div class="eyebrow note-label">YOUR NOTE</div><textarea id="assistant-note" rows="4" placeholder="Add a private note about the selected file or folder" disabled></textarea><div class="assistant-actions"><button id="save-note" type="button" disabled>Save note</button><button id="generate-summary" type="button" disabled>Generate local summary</button></div><div class="eyebrow summary-label">SORLO LOCAL SUMMARY</div><div id="assistant-summary" class="local-summary" role="status">Select one item to create a summary.</div></div>
         <div id="file-details-view" class="details-scroll hidden"><h2 id="details-title" class="sr-only">File details</h2><div id="file-preview" class="file-preview" data-state="empty" aria-label="File preview">Select a file to preview it.</div><div id="details-content" class="details-content"></div></div>
         <div id="assistant-footer" class="assistant-footer hidden"><p>File notes and summaries are stored locally.</p></div>
       </aside>
@@ -203,6 +248,7 @@
     <div class="context-menu-label" role="presentation">EDIT</div>
     <button type="button" role="menuitem" data-menu-action="copy"><span>Copy</span><kbd>Ctrl/Cmd+C</kbd></button>
     <button type="button" role="menuitem" data-menu-action="rename"><span>Rename…</span><kbd>F2</kbd></button>
+    <button type="button" role="menuitem" data-menu-action="trash">Move to Trash…</button>
     <div class="context-menu-separator" role="separator"></div>
     <div class="context-menu-label" role="presentation">ORGANIZE</div>
     <button type="button" role="menuitem" data-menu-action="favorite"><span id="favorite-label">Add to Favorites</span><span aria-hidden="true">★</span></button>
@@ -243,6 +289,70 @@
   <dialog id="ask-changes-dialog" class="ask-dialog ask-changes-dialog" aria-labelledby="ask-changes-title">
     <header><h2 id="ask-changes-title">Changes made by Sorlo</h2><form method="dialog"><button>Close</button></form></header>
     <div id="ask-changes-list" class="ask-dialog-body"></div>
+  </dialog>
+  <dialog id="sorlo-setup" aria-labelledby="setup-title">
+    <div class="setup-shell">
+      <header class="setup-header">
+        <span class="setup-brand"><img src="assets/sorlo-app-icon.png" alt="">Sorlo</span>
+        <button id="setup-skip" type="button">Skip setup</button>
+      </header>
+      <nav class="setup-steps" aria-label="Setup steps">
+        <button type="button" data-setup-step="0">Welcome</button>
+        <button type="button" data-setup-step="1">Appearance</button>
+        <button type="button" data-setup-step="2">Workflows</button>
+        <button type="button" data-setup-step="3">Ask Sorlo</button>
+      </nav>
+      <main class="setup-content">
+        <section data-setup-panel>
+          <div class="setup-welcome">
+            <div>
+              <h1 id="setup-title" tabindex="-1">Welcome to Sorlo</h1>
+              <p>Make this space yours.</p>
+              <label for="setup-name">What should Sorlo call you?</label>
+              <input id="setup-name" type="text" maxlength="60" autocomplete="given-name" placeholder="Your name (optional)">
+            </div>
+            <div class="setup-art" aria-hidden="true"><img src="assets/sorlo-app-icon.png" alt=""></div>
+          </div>
+        </section>
+        <section data-setup-panel hidden>
+          <h1 id="setup-appearance-title" tabindex="-1">Make it yours</h1>
+          <div class="setup-appearance">
+            <div id="setup-display-controls"></div>
+            <div class="setup-preview">
+              <h2>Live preview</h2>
+              <div class="setup-preview-bar">Files <span>3 items</span></div>
+              <ul>
+                <li><svg aria-hidden="true"><use href="#i-folder"/></svg> Projects</li>
+                <li><svg aria-hidden="true"><use href="#i-documents"/></svg> Notes.txt</li>
+                <li><svg aria-hidden="true"><use href="#i-folder"/></svg> Photos</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+        <section data-setup-panel hidden>
+          <h1 id="setup-workflows-title" tabindex="-1">How will you use Sorlo?</h1>
+          <fieldset class="setup-uses">
+            <legend>Choose any that fit.</legend>
+            <label><input type="checkbox" name="setup-use" value="work"><strong>Work</strong><span>Keep project files easy to find.</span></label>
+            <label><input type="checkbox" name="setup-use" value="school"><strong>School</strong><span>Keep course materials and assignments together.</span></label>
+            <label><input type="checkbox" name="setup-use" value="personal"><strong>Personal</strong><span>Make room for everyday files.</span></label>
+          </fieldset>
+          <div id="setup-workflow-list"></div>
+        </section>
+        <section data-setup-panel hidden>
+          <h1 id="setup-ai-title" tabindex="-1">Set up Ask Sorlo</h1>
+          <div class="setup-privacy">
+            <p>Connect a provider and choose a model in Settings → Sorlo AI → Chat. Choose Ollama for an installed local model, or explicitly select a hosted provider.</p>
+            <p>Select files or folders in the explorer and attach them with + before asking about their contents. Read access and file-change permissions remain in Chat settings; each proposed file change requires approval.</p>
+            <p>Setup does not connect an account, read files, or send data.</p>
+          </div>
+        </section>
+      </main>
+      <footer class="setup-footer">
+        <button id="setup-back" type="button">Back</button>
+        <button id="setup-next" type="button">Continue</button>
+      </footer>
+    </div>
   </dialog>
 </body>
 </html>

@@ -6,7 +6,42 @@
   function savePreferences(patch) { try { prefs.update(patch); } catch { ui.status.textContent = "Settings could not be saved on this device."; } }
   const $ = (id) => document.getElementById(id);
   const paneMode = new URLSearchParams(location.search).get('pane') === '1';
+  const explicitLaunchPath = new URLSearchParams(location.search).get('path');
+  function readPreference(key, fallback) {
+    try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+  }
+  function savePreference(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
+  }
+  const sidebarKey = 'sorlo.sidebar';
+  let sidebarPreferences = readPreference(sidebarKey, {});
+  let displayedPlaces = [];
+  const folderViewsKey = 'sorlo.folder-views';
+  const workspaceKey = 'sorlo.workspace';
+  const workspaceRestoreKey = 'sorlo.restore-workspace';
+  let workspaceReady = false;
+  let pendingPaneTabs = null;
+  const paneWorkspaces = new WeakMap();
+  const columns = ['modified', 'kind', 'size'];
+
   const systemLight = window.matchMedia('(prefers-color-scheme: light)');
+
+  const explorerClock = $('explorer-clock');
+  let clockTimer;
+  function updateExplorerClock() {
+    clearTimeout(clockTimer);
+    const now = new Date();
+    explorerClock.dateTime = now.toISOString();
+    explorerClock.textContent = now.toLocaleString(undefined, {
+      month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'
+    });
+    clockTimer = setTimeout(updateExplorerClock, 60000 - (now.getTime() % 60000));
+  }
+  if (paneMode) explorerClock.hidden = true;
+  else {
+    updateExplorerClock();
+    window.addEventListener('focus', updateExplorerClock);
+  }
 
   function bindAppearanceToggle(input, key, defaultOn = true) {
     function update(value) {
@@ -109,8 +144,8 @@
     closedTabs: [], recentFolders: [], navigationMode: 'folder', navigationChoices: [], navigationIndex: -1, navigationRequest: 0, navigationReturnFocus: null,
     contextTabId: null, paneResize: null, layoutDensity: 'comfortable', layoutMode: 'comfortable-list', navigationBasePath: '', navigationDisclosure: null, pendingSelectionPath: null, systemIcons: new Map(), imageThumbnails: new Map(), videoThumbnails: new Map(), clipboardEntries: [], renameEntry: null, newFolderPath: null, renameReturnFocus: null, submenuCloseTimer: null, storageExpanded: true,
     splitOpen: false, secondary: { tabs: [], activeId: null, nextId: 1, entries: [], selectedPaths: [], loading: false, error: '', scanCancel: null }, dockedPanes: [], nextDockPaneId: 1, contextDockTab: null,
-    filters: { from: '', to: '', kind: '', content: '' }, searchContents: false, contentMatches: new Map(), contentSearchId: 0, contentSearchTimer: 0,
-    favorites: new Set(), favoriteDetails: new Map(), favoriteDetailsRequest: 0, askAllowed: new Set(), askAccessRequest: 0, interactions: {}, notes: {}, treeChildren: new Map(), treeExpanded: new Set(), treeLoading: new Set(), storagePaths: new Set(), previewId: 0, assistantEntry: null
+    filters: { from: '', to: '', kind: '', content: '' }, searchContents: false, contentMatches: new Map(), contentSearchId: 0, contentSearchTimer: 0, folderSearch: null, searchPending: false, searchError: '', folderSearchId: 0, folderSearchTimer: 0,
+    favorites: new Set(), favoriteDetails: new Map(), favoriteDetailsRequest: 0, askAllowed: new Set(), askAccessRequest: 0, interactions: {}, notes: {}, treeChildren: new Map(), treeExpanded: new Set(), treeLoading: new Set(), storagePaths: new Set(), previewId: 0, summaryId: 0, summaryPending: false, assistantEntry: null
   };
 
   function escapeSafeText(node, value) { node.textContent = value == null ? '' : String(value); }
@@ -210,7 +245,7 @@
     if (!path) return; const secondary = state.secondary; const tab = { id: `secondary-${secondary.nextId++}`, path }; secondary.tabs.push(tab); if (activate) secondary.activeId = tab.id; renderSecondaryTabs(); if (activate) scanSecondary(path);
   }
   function navigateSecondary(path) { const tab = secondaryTab(); if (!tab || !path) return; tab.path = path; renderSecondaryTabs(); scanSecondary(path); }
-  function setSplitOpen(open, createSecondary = true) {
+  function setSplitOpen(open, createSecondary = true, snapshot = null) {
     const topFrames = [document.querySelector('.tab-bar'), document.querySelector('.toolbar'), document.querySelector('.command-bar')];
     state.splitOpen = open; ui.secondaryBrowser.hidden = !open; ui.workspace.classList.toggle('split-view', open); ui.toggleSplit.setAttribute('aria-pressed', String(open)); ui.toggleSplit.title = open ? 'Close split view' : 'Open split view';
     ui.paneResizer.hidden = open && !createSecondary;
@@ -219,7 +254,7 @@
     if (open && !createSecondary) ui.secondaryBrowser.hidden = true;
     if (open && createSecondary && !ui.secondaryBrowser.querySelector('.pane-frame')) {
       const frame = document.createElement('iframe'); frame.className = 'pane-frame'; frame.title = 'Folder pane';
-      const url = new URL('index.html', location.href); url.search = new URLSearchParams({ pane: '1', paneId: 'secondary', path: state.currentPath || state.home }).toString(); frame.src = url.href;
+      const url = new URL('index.html', location.href); url.search = new URLSearchParams({ pane: '1', paneId: 'secondary', path: state.currentPath || state.home }).toString(); restorePaneTabs(frame, snapshot); frame.src = url.href;
       ui.secondaryBrowser.prepend(frame);
     }
     renderTabs();
@@ -278,14 +313,14 @@
     back.addEventListener('click', () => { const tab = active(); if (!tab || tab.index <= 0) return; tab.index--; tab.path = tab.history[tab.index]; load(tab.path); }); up.addEventListener('click', () => { const parent = parentPath(active()?.path); if (parent) navigate(parent); }); refresh.addEventListener('click', () => load(active()?.path)); filter.addEventListener('input', render); newFolder.addEventListener('click', async () => { const name = window.prompt('New folder name', 'New folder'); if (!name) return; try { await api.createFolder(active()?.path, name); load(active()?.path); } catch (error) { pane.error = errorText(error); render(); } }); copy.addEventListener('click', () => { const selected = pane.entries.filter(entry => pane.selected.includes(entry.path)); if (selected.length) state.clipboardEntries = selected.map(entry => ({ path: entry.path, name: entry.name, isDirectory: entry.isDirectory, isSymlink: entry.isSymlink })); }); paste.addEventListener('click', async () => { if (!state.clipboardEntries.length) return; try { await api.copyItems(state.clipboardEntries.map(entry => entry.path), active()?.path); load(active()?.path); } catch (error) { pane.error = errorText(error); render(); } }); rename.addEventListener('click', async () => { const entry = pane.entries.find(item => pane.selected.includes(item.path)); if (!entry || pane.selected.length !== 1) return; const name = window.prompt('Rename item', entry.name); if (!name) return; try { await api.renameItem(entry.path, name); load(active()?.path); } catch (error) { pane.error = errorText(error); render(); } }); newTab.addEventListener('click', () => { const current = active()?.path; if (!current) return; const tab = { id: `${id}-tab-${pane.nextTab++}`, path: current, history: [current], index: 0 }; pane.tabs.push(tab); pane.activeId = tab.id; load(current); }); close.addEventListener('click', pane.destroy);
     const anchor = position === 'left' ? ui.primaryBrowser : ui.details; ui.workspace.insertBefore(divider, anchor); ui.workspace.insertBefore(element, anchor); state.dockedPanes.push(pane); load(path); installDynamicResize(divider, element); return pane;
   }
-  function makeDockedPane(path, position = 'right', transferredTab = null) {
+  function makeDockedPane(path, position = 'right', transferredTab = null, snapshot = null) {
     if (!state.splitOpen) setSplitOpen(true, false);
     const divider = document.createElement('div'); divider.className = 'pane-resizer dynamic-pane-resizer'; divider.setAttribute('role', 'separator'); divider.setAttribute('aria-orientation', 'vertical'); divider.setAttribute('aria-label', 'Resize folder panes'); divider.tabIndex = 0;
     const element = document.createElement('section'); element.className = 'browser docked-browser'; element.setAttribute('aria-label', 'Folder pane');
     const id = `dock-${state.nextDockPaneId++}`;
-    const frame = document.createElement('iframe'); frame.className = 'pane-frame'; frame.title = 'Folder pane'; const url = new URL('index.html', location.href); url.search = new URLSearchParams({ pane: '1', paneId: id, path }).toString(); frame.src = url.href; element.append(frame);
+    const frame = document.createElement('iframe'); frame.className = 'pane-frame'; frame.title = 'Folder pane'; const url = new URL('index.html', location.href); url.search = new URLSearchParams({ pane: '1', paneId: id, path }).toString(); restorePaneTabs(frame, snapshot); frame.src = url.href; element.append(frame);
     let stack = null; let original = null;
-    const pane = { id, element, frame, destroy() { frame.src = 'about:blank'; divider.remove(); element.remove(); if (stack && original && stack.isConnected) { stack.parentNode.insertBefore(original, stack); stack.remove(); } state.dockedPanes = state.dockedPanes.filter(item => item !== pane); } };
+    const pane = { id, element, frame, position, destroy() { frame.src = 'about:blank'; divider.remove(); element.remove(); if (stack && original && stack.isConnected) { stack.parentNode.insertBefore(original, stack); stack.remove(); } state.dockedPanes = state.dockedPanes.filter(item => item !== pane); } };
     if (transferredTab) frame.addEventListener('load', () => frame.contentWindow.postMessage({ type: 'morrow-import-tab', tab: transferredTab }, '*'), { once: true });
     if (position === 'bottom') {
       original = ui.primaryBrowser.parentElement?.classList.contains('dock-stack') ? ui.primaryBrowser.parentElement : ui.primaryBrowser;
@@ -459,14 +494,17 @@
     try { localStorage.setItem('morrow.layoutDensity', state.layoutDensity); } catch { /* This preference is optional. */ }
     scheduleRender();
   }
-  function setLayoutMode(mode) {
+  function setLayoutMode(mode, remember = true) {
     const allowed = ['large-icons', 'medium-icons', 'comfortable-list', 'compact-list', 'tree'];
     state.layoutMode = allowed.includes(mode) ? mode : 'comfortable-list';
     setLayoutDensity(state.layoutMode === 'compact-list' ? 'compact' : 'comfortable');
     document.documentElement.dataset.layout = state.layoutMode === 'tree' ? 'tree' : state.layoutMode.includes('icons') ? 'icons' : 'list';
     document.documentElement.dataset.iconSize = state.layoutMode.replace('-icons', '');
-    try { localStorage.setItem('morrow.layoutMode', state.layoutMode); } catch { /* This preference is optional. */ }
-    savePreferences({ layoutMode: state.layoutMode });
+    if (remember && !$('remember-folder-views').checked) {
+      try { localStorage.setItem('morrow.layoutMode', state.layoutMode); } catch { /* This preference is optional. */ }
+    }
+    if (remember) saveFolderView();
+    if (remember) savePreferences({ layoutMode: state.layoutMode });
     rebuildVisible();
   }
   function layoutMetrics() {
@@ -508,7 +546,7 @@
   try { state.interactions = JSON.parse(localStorage.getItem('sorlo.interactions') || '{}') || {}; } catch { state.interactions = {}; }
   try { state.notes = JSON.parse(localStorage.getItem('sorlo.notes') || '{}') || {}; } catch { state.notes = {}; }
   try { setLayoutDensity(localStorage.getItem('morrow.layoutDensity')); } catch { setLayoutDensity('comfortable'); }
-  setLayoutMode(prefs.get().layoutMode);
+  setLayoutMode(prefs.get().layoutMode, false);
   setDetailsWidth(prefs.get().detailsWidth, false);
   function renderRecentWidget() {
     const recent = $('widget-recent');
@@ -716,11 +754,12 @@
       fragment.append(tab);
     }
     ui.tabs.replaceChildren(fragment, hint);
+    saveWorkspace();
   }
   function createTab(path, activate = true, insertIndex = state.tabs.length, force = false) {
     const existing = !force && state.tabs.find(tab => tab.path === path);
     if (existing) { if (activate) switchTab(existing.id); return existing; }
-    const tab = { id: `tab-${state.nextTabId++}`, path, history: [path], historyIndex: 0, selectedPath: null, selectedPaths: [], selectionAnchorPath: null, scrollTop: 0, query: '', filters: { from: '', to: '', kind: '', content: '' }, searchContents: false };
+    const tab = { id: `tab-${state.nextTabId++}`, path, history: [path], historyIndex: 0, selectedPath: null, selectedPaths: [], selectionAnchorPath: null, scrollTop: 0, query: '', filters: { from: '', to: '', kind: '' }, searchContents: false };
     state.tabs.splice(Math.max(0, Math.min(insertIndex, state.tabs.length)), 0, tab); renderTabs();
     if (activate) switchTab(tab.id);
     return tab;
@@ -745,6 +784,7 @@
     cancelCurrent();
     state.activeTabId = id;
     state.currentPath = tab.path;
+    restoreFolderView(tab.path);
     state.history = tab.history.slice();
     state.historyIndex = tab.historyIndex;
     state.selectedPath = tab.selectedPath;
@@ -752,7 +792,7 @@
     state.selectionAnchorPath = tab.selectionAnchorPath;
     state.pendingScrollTop = tab.scrollTop || 0;
     ui.path.value = tab.path; ui.filter.value = tab.query || '';
-    state.filters = { from: '', to: '', kind: '', content: '', ...(tab.filters || {}) };
+    state.filters = { from: '', to: '', kind: '', ...(tab.filters || {}) };
     state.searchContents = !!tab.searchContents;
     syncFilterControls();
     ui.reviewStorage.hidden = !state.storagePaths.has(tab.path);
@@ -823,6 +863,7 @@
   }
   function availableEntries() {
     const nested = [...state.treeChildren.values()].flat();
+    if (ui.filter.value.trim()) return state.folderSearch?.entries || [];
     return [...state.entries, ...nested.filter(entry => !state.entries.some(root => root.path === entry.path))];
   }
   function matchesKind(entry, value) {
@@ -842,7 +883,6 @@
     const modified = Number(entry.modified) || 0;
     if (from && modified < from || Number.isFinite(to) && modified > to) return false;
     if (!matchesKind(entry, state.filters.kind)) return false;
-    if (state.filters.content && !state.contentMatches.has(entry.path)) return false;
     return true;
   }
   function flattenTree(entries, depth = 0, output = []) {
@@ -869,37 +909,49 @@
     ui.filterKind.value = state.filters.kind || '';
     ui.searchContents.setAttribute('aria-pressed', String(state.searchContents));
     ui.searchContents.classList.toggle('active', state.searchContents);
-    ui.searchContents.title = state.searchContents ? 'Search filenames instead' : 'Search words inside files';
-    ui.filter.placeholder = state.searchContents ? 'Search words inside files' : 'Search this folder';
-    const active = !!(ui.filter.value.trim() || state.filters.from || state.filters.to || state.filters.kind || state.filters.content);
-    ui.clearSearch.hidden = !active;
+    ui.clearSearch.hidden = !(ui.filter.value.trim() || state.filters.from || state.filters.to || state.filters.kind);
   }
-  async function applyFilterControls() {
-    state.filters = { from: ui.filterFrom.value, to: ui.filterTo.value, kind: ui.filterKind.value, content: state.searchContents ? ui.filter.value.trim() : '' };
-    const request = ++state.contentSearchId;
-    state.contentMatches = new Map();
-    if (state.filters.content) {
-      ui.status.textContent = 'Searching supported text files locally…';
-      try {
-        const files = state.entries.filter(entry => !entry.isDirectory && !entry.isSymlink).map(entry => entry.path);
-        const matches = await api.searchFileContents(files, state.filters.content);
-        if (request !== state.contentSearchId) return;
-        state.contentMatches = new Map(matches.map(match => [match.path, match.snippet]));
-      } catch (error) { if (request === state.contentSearchId) state.error = errorText(error, 'Content search failed.'); }
+  function cancelFolderSearch(pending = false) {
+    clearTimeout(state.folderSearchTimer);
+    state.folderSearchId++;
+    if (state.searchPending) void api.searchFolder('', '', false).catch(() => {});
+    state.searchPending = pending;
+    state.folderSearch = null;
+    state.searchError = '';
+  }
+  async function applyFilterControls(updateFilters = false) {
+    if (updateFilters) state.filters = { from: ui.filterFrom.value, to: ui.filterTo.value, kind: ui.filterKind.value };
+    const query = ui.filter.value.trim();
+    const path = state.currentPath;
+    cancelFolderSearch(Boolean(query && path));
+    const request = state.folderSearchId;
+    syncFilterControls();
+    saveActiveTab();
+    rebuildVisible();
+    if (!state.searchPending) return;
+    try {
+      const result = await api.searchFolder(path, query, state.searchContents);
+      if (request !== state.folderSearchId) return;
+      state.folderSearch = result;
+    } catch (error) {
+      if (request !== state.folderSearchId) return;
+      state.searchError = errorText(error, 'Search failed.');
     }
-    syncFilterControls(); saveActiveTab(); rebuildVisible();
+    state.searchPending = false;
+    rebuildVisible();
   }
   function clearAllFilters() {
-    state.contentSearchId++;
-    clearTimeout(state.contentSearchTimer); ui.filter.value = ''; state.filters = { from: '', to: '', kind: '', content: '' }; state.contentMatches = new Map();
+    cancelFolderSearch();
+    ui.filter.value = ''; state.filters = { from: '', to: '', kind: '' };
     syncFilterControls(); saveActiveTab(); ui.viewport.scrollTop = 0; rebuildVisible();
   }
   function rebuildVisible() {
-    const query = state.searchContents ? '' : ui.filter.value.trim().toLocaleLowerCase();
-    let roots = state.entries.filter(entry => (!query || entry.name.toLocaleLowerCase().includes(query)) && matchesFilters(entry)).sort(compare);
-    state.visible = state.layoutMode === 'tree' ? flattenTree(roots) : roots;
+    const searching = Boolean(ui.filter.value.trim());
+    const entries = searching ? state.folderSearch?.entries || [] : state.entries;
+    const roots = entries.filter(matchesFilters).sort(compare);
+    state.visible = state.layoutMode === 'tree' && !searching ? flattenTree(roots) : roots;
     state.activeIndex = state.selectedPath ? state.visible.findIndex((entry) => entry.path === state.selectedPath) : -1;
-    if (!state.loading) {
+    if (!state.loading && !state.searchPending) {
       const available = new Set(availableEntries().map(entry => entry.path));
       state.selectedPaths = state.selectedPaths.filter(item => available.has(item));
       if (state.selectedPath && !available.has(state.selectedPath)) state.selectedPath = state.selectedPaths.at(-1) || null;
@@ -947,7 +999,7 @@
       row.dataset.path = entry.path;
       row.draggable = false;
       const name = document.createElement('span'); name.className = 'file-name';
-      if (state.layoutMode === 'tree') {
+      if (state.layoutMode === 'tree' && !ui.filter.value.trim()) {
         const indent = document.createElement('span'); indent.className = 'tree-spacer'; indent.style.width = `${Math.max(0, Number(entry._treeDepth) || 0) * 18}px`; name.append(indent);
         if (entry.isDirectory && !entry.isSymlink) {
           const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'tree-toggle'; toggle.dataset.treePath = entry.path; toggle.setAttribute('aria-label', `${state.treeExpanded.has(entry.path) ? 'Collapse' : 'Expand'} ${entry.name}`); toggle.textContent = state.treeLoading.has(entry.path) ? '…' : state.treeExpanded.has(entry.path) ? '⌄' : '›'; name.append(toggle);
@@ -956,12 +1008,13 @@
       const icon = document.createElement('span'); icon.className = `file-icon ${iconOf(entry)}`;
       icon.dataset.path = entry.path; icon.setAttribute('aria-hidden', 'true'); setEntryIcon(icon, entry); if (!applyImageThumbnail(entry, icon) && !applyVideoThumbnail(entry, icon)) applySystemIcon(entry, icon);
       const label = document.createElement('span'); label.className = 'file-name-text'; label.textContent = entry.name;
+      if (ui.filter.value.trim()) row.title = entry.snippet ? `${entry.path}\n${entry.snippet}` : entry.path;
       const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = `favorite-toggle${state.favorites.has(entry.path) ? ' active' : ''}`; favorite.dataset.favoritePath = entry.path; favorite.setAttribute('aria-label', `${state.favorites.has(entry.path) ? 'Remove' : 'Add'} ${entry.name} ${state.favorites.has(entry.path) ? 'from' : 'to'} Sorlo Favorites`); favorite.title = favorite.getAttribute('aria-label'); favorite.textContent = state.favorites.has(entry.path) ? '★' : '☆';
       const access = document.createElement('button'); access.type = 'button'; access.className = `ask-access-toggle${state.askAllowed.has(entry.path) ? ' active' : ''}`; access.dataset.askAccessPath = entry.path;
       setAccessIcon(access, state.askAllowed.has(entry.path)); access.setAttribute('aria-label', `${state.askAllowed.has(entry.path) ? 'Block' : 'Allow'} ${entry.name} in Ask Sorlo`); access.title = access.getAttribute('aria-label'); access.setAttribute('aria-pressed', String(state.askAllowed.has(entry.path)));
       name.append(icon, label, favorite, access);
-      const modified = document.createElement('span'); modified.className = 'file-meta'; modified.textContent = formatDate(entry.modified);
-      const kind = document.createElement('span'); kind.className = 'file-meta'; kind.textContent = kindOf(entry);
+      const modified = document.createElement('span'); modified.className = 'file-meta'; modified.dataset.column = 'modified'; modified.textContent = formatDate(entry.modified);
+      const kind = document.createElement('span'); kind.className = 'file-meta'; kind.dataset.column = 'kind'; kind.textContent = kindOf(entry);
       const size = document.createElement('span'); size.className = 'file-meta file-size'; size.textContent = entry.isDirectory ? '—' : formatSize(entry.size);
       row.append(name, modified, kind, size);
       fragment.append(row);
@@ -974,13 +1027,13 @@
     const noRows = state.visible.length === 0;
     ui.empty.hidden = !noRows;
     if (!noRows) return;
-    const filtered = ui.filter.value.trim() || state.filters.from || state.filters.to || state.filters.kind || state.filters.content;
-    ui.empty.textContent = state.error ? `Cannot open this folder: ${state.error}` : state.loading ? 'Loading files…' : filtered ? 'No items match the active search and filters.' : state.currentPath ? 'This folder is empty.' : 'Choose a location to browse files.';
+    const filtered = ui.filter.value.trim() || state.filters.from || state.filters.to || state.filters.kind;
+    ui.empty.firstElementChild.textContent = state.error ? `Cannot open this folder: ${state.error}` : state.loading ? 'Loading files…' : state.searchError ? `Search failed: ${state.searchError}` : state.searchPending ? 'Searching folders…' : filtered ? 'No items match the active search and filters.' : state.currentPath ? 'This folder is empty.' : 'Choose a location to browse files.';
   }
   function updateStatus() {
     const shown = state.visible.length;
-    ui.status.textContent = state.error ? `Error: ${state.error}` : state.loading ? `Loading ${state.entries.length.toLocaleString()} items…` : state.truncated ? 'Folder listing was limited. Refresh or narrow the location.' : state.watchError ? `Live updates unavailable: ${state.watchError}` : 'Ready';
-    const filtered = ui.filter.value.trim() || state.filters.from || state.filters.to || state.filters.kind || state.filters.content;
+    const filtered = ui.filter.value.trim() || state.filters.from || state.filters.to || state.filters.kind;
+    ui.status.textContent = state.error ? `Error: ${state.error}` : state.loading ? `Loading ${state.entries.length.toLocaleString()} items…` : state.searchPending ? 'Searching folders…' : state.searchError ? `Search failed: ${state.searchError}` : state.folderSearch?.limited || state.folderSearch?.skipped ? 'Search was incomplete. Some folders were skipped or a search limit was reached.' : state.truncated && !filtered ? 'Folder listing was limited. Refresh or narrow the location.' : state.watchError ? `Live updates unavailable: ${state.watchError}` : 'Ready';
     ui.count.textContent = `${shown.toLocaleString()} item${shown === 1 ? '' : 's'}${filtered ? ' shown' : ''}`;
     if (state.currentPath) ui.subtitle.textContent = `${shown.toLocaleString()} item${shown === 1 ? '' : 's'}${state.loading ? ' loading' : ''}`;
     updateCommandState();
@@ -1166,7 +1219,13 @@
       }
     } catch (error) { if (request === state.previewId) { ui.filePreview.dataset.state = 'empty'; ui.filePreview.textContent = errorText(error, 'Preview unavailable.'); } }
   }
-
+  const summaryPermissionMessage = 'Sorlo doesn’t have permission to preview this item';
+  function summaryPreviewError(error, fallback, prefix = '') {
+    const message = errorText(error, fallback);
+    return /\b(?:permission denied|access denied|operation not permitted|EACCES|EPERM)\b/i.test(message)
+      ? summaryPermissionMessage
+      : prefix + message;
+  }
   function summaryFromPreview(entry, preview) {
     if (preview.type === 'folder') {
       const names = (preview.entries || []).slice(0, 6).map(item => item.name).join(', ');
@@ -1180,18 +1239,59 @@
     if (['image', 'video', 'audio'].includes(preview.type)) return `${entry.name} is a ${preview.type} file (${formatSize(entry.size)}), last modified ${formatDate(entry.modified)}. This local summary uses metadata only and does not perform visual or speech analysis.`;
     if (preview.type === 'document') { const clean = (preview.text || '').replace(/\s+/g, ' ').trim(); return `${entry.name} is a ${preview.format} document shown locally with reduced formatting.${clean ? ` Its opening text says: ${clean.slice(0, 420)}${clean.length > 420 ? '…' : ''}` : ' No extractable text was found.'}`; }
     if (preview.type === 'presentation') { const opening = preview.slides?.[0]?.text?.replace(/\s+/g, ' ').trim(); return `${entry.name} is a ${preview.format} presentation with ${preview.slideCount} slides. Sorlo extracted slide text locally with reduced formatting.${opening ? ` The first slide says: ${opening.slice(0, 320)}${opening.length > 320 ? '…' : ''}` : ''}`; }
-    if (preview.type === 'pdf') return `${entry.name} is a PDF (${formatSize(entry.size)}). Sorlo can show a local platform-generated first-page thumbnail, but page text analysis is not implemented yet.`;
-    if (preview.type === 'error') return `${entry.name} could not be previewed. ${preview.message}`;
+    if (preview.type === 'pdf') return `${entry.name} is a PDF (${formatSize(entry.size)}). The quick preview shows file details.`;
+    if (preview.type === 'error') return summaryPreviewError(preview.message, 'Preview unavailable.', `${entry.name} could not be previewed. `);
     return `${entry.name} is a ${kindOf(entry).toLocaleLowerCase()} item, ${formatSize(entry.size)}, last modified ${formatDate(entry.modified)}. ${preview.reason || 'No content summary is available for this format.'}`;
   }
   async function generateLocalSummary(entry, automatic = false) {
     if (!entry || automatic && !prefs.get().autoSummary) return;
-    ui.assistantSummary.textContent = automatic ? 'Creating a local summary…' : 'Refreshing local summary…';
-    try { const preview = await api.previewFile(entry.path); if (state.assistantEntry?.path === entry.path && (!automatic || prefs.get().autoSummary)) ui.assistantSummary.textContent = summaryFromPreview(entry, preview); }
-    catch (error) { if (state.assistantEntry?.path === entry.path && (!automatic || prefs.get().autoSummary)) ui.assistantSummary.textContent = errorText(error, 'A local summary could not be created.'); }
+    const id = ++state.summaryId;
+    state.summaryPending = !automatic;
+    ui.generateSummary.disabled = !automatic;
+    ui.assistantSummary.textContent = automatic ? 'Loading quick preview…' : 'Generating a fuller summary on this device…';
+    try {
+      const result = automatic || entry.isDirectory || entry.isSymlink ? null : await api.localSummary(entry.path);
+      if (id !== state.summaryId) return;
+      if (result?.text) {
+        const coverage = result.partial ? 'Local model summary · Partial text reviewed' : 'Local model summary';
+        ui.assistantSummary.textContent = `${coverage}\n\n${result.text}\n\nSource · ${entry.name}`;
+        const details = document.createElement('details');
+        const heading = document.createElement('summary');
+        heading.textContent = 'Review source excerpts';
+        details.append(heading);
+        for (const excerpt of result.evidence) {
+          const label = document.createElement('strong');
+          label.textContent = `[${excerpt.id}] ${excerpt.location}`;
+          const text = document.createElement('p');
+          text.textContent = excerpt.text;
+          details.append(label, text);
+        }
+        ui.assistantSummary.append(details);
+        return;
+      }
+      const preview = await api.previewFile(entry.path);
+      if (id !== state.summaryId) return;
+      const quickSummary = summaryFromPreview(entry, preview);
+      ui.assistantSummary.textContent = result?.reason && quickSummary !== summaryPermissionMessage ? `${result.reason}\n\nQuick preview\n${quickSummary}` : quickSummary;
+    } catch (error) {
+      if (id === state.summaryId) ui.assistantSummary.textContent = summaryPreviewError(error, 'A local summary could not be created.');
+    } finally {
+      if (id === state.summaryId) {
+        state.summaryPending = false;
+        ui.generateSummary.disabled = false;
+      }
+    }
   }
   function updateAssistantEditor(entries) {
-    const entry = entries.length === 1 ? entries[0] : null; state.assistantEntry = entry;
+    const entry = entries.length === 1 ? entries[0] : null;
+    if (entry?.path && entry.path === state.assistantEntry?.path) {
+      state.assistantEntry = entry;
+      return;
+    }
+    state.summaryId++;
+    if (state.summaryPending) void api.localSummary(null).catch(() => {});
+    state.summaryPending = false;
+    state.assistantEntry = entry;
     ui.assistantNote.disabled = !entry; ui.saveNote.disabled = !entry; ui.generateSummary.disabled = !entry;
     ui.assistantNote.value = entry ? state.notes[entry.path] || '' : '';
     if (!entry) { ui.assistantSummary.textContent = entries.length > 1 ? 'Choose one item to create a summary.' : 'Select one item to create a summary.'; return; }
@@ -1325,6 +1425,7 @@
     state.contextEntry = entry; state.contextKeyboard = keyboard;
     const newTab = ui.contextMenu.querySelector('[data-menu-action="new-tab"]');
     const newWindow = ui.contextMenu.querySelector('[data-menu-action="new-window"]');
+    ui.contextMenu.querySelector('[data-menu-action="trash"]').disabled = Boolean(entry.error || entry.isSymlink);
     const openWith = ui.contextMenu.querySelector('[data-menu-action="open-with"]');
     newTab.disabled = !entry.isDirectory || entry.isSymlink;
     newTab.title = newTab.disabled ? 'Available for folders' : '';
@@ -1504,6 +1605,12 @@
         copyEntries(selected.length ? selected : [entry]);
       } else if (action === 'rename') {
         openRename(entry);
+      } else if (action === 'trash') {
+        const originalPath = state.currentPath;
+        const result = await api.trashItem(entry.path);
+        if (result === 'trashed' && state.currentPath === originalPath) {
+          scan(originalPath, true);
+        }
       } else if (action === 'favorite') {
         toggleFavorite(entry);
       } else if (action === 'reveal') {
@@ -1513,6 +1620,7 @@
   }
   function cancelCurrent() {
     clearTimeout(state.sortTimer); clearTimeout(state.watchTimer);
+    cancelFolderSearch();
     if (typeof state.scanCancel === 'function') state.scanCancel();
     if (typeof state.watchCancel === 'function') state.watchCancel();
     state.scanCancel = state.watchCancel = null;
@@ -1542,7 +1650,7 @@
         else if (event.type === 'chunk') { state.entries.push(...(event.entries || [])); if (!retainView) scheduleSort(); updateStatus(); }
         else if (event.type === 'end') {
           state.loading = false; state.total = event.total ?? state.entries.length; state.truncated = !!event.truncated;
-          clearTimeout(state.sortTimer); if (state.filters.content) void applyFilterControls(); else rebuildVisible();
+          clearTimeout(state.sortTimer); if (ui.filter.value.trim()) void applyFilterControls(); else rebuildVisible();
           ui.viewport.scrollTop = state.pendingScrollTop || preservedScroll;
           state.pendingScrollTop = 0; scheduleRender();
           if (state.pendingSelectionPath) {
@@ -1564,12 +1672,16 @@
     closeFolderSearch(false);
     closeContextMenu();
     if (record) { state.history = state.history.slice(0, state.historyIndex + 1); state.history.push(path); state.historyIndex = state.history.length - 1; }
-    state.currentPath = path;
+    if (state.currentPath !== path) ui.filter.value = '';
+    if (state.currentPath !== path) {
+      state.currentPath = path;
+      restoreFolderView(path);
+    }
     escapeSafeText(ui.title, basename(path));
     ui.subtitle.textContent = 'Loading…'; ui.path.value = path;
     hidePathEditor();
     renderBreadcrumbs(path);
-    state.treeChildren.clear(); state.treeExpanded.clear(); state.treeLoading.clear(); state.contentMatches = new Map();
+    state.treeChildren.clear(); state.treeExpanded.clear(); state.treeLoading.clear();
     ui.reviewStorage.hidden = !state.storagePaths.has(path);
     syncFilterControls();
     updateNavigation();
@@ -1613,7 +1725,14 @@
   function openSidebarLocation(action) {
     if (!window.sorloTasks?.closeForNavigation(action)) action();
   }
+  function sortedFavorites() {
+    const favorites = [...state.favorites];
+    return favorites;
+  }
+  function favoriteGroup(path) { return sidebarPreferences.groups?.[path] || ''; }
   function renderPlaces(places) {
+    displayedPlaces = places;
+    syncSidebarSettings();
     const storage = places.find(place => place.group === 'Storage' && place.storage?.total > 0)?.storage;
     $('widget-storage').textContent = storage
       ? `${formatStorage(storage.free)} free of ${formatStorage(storage.total)}`
@@ -1626,35 +1745,46 @@
     let favoritesRendered = false;
     const appendFavorites = () => {
       if (favoritesRendered) return; favoritesRendered = true;
-      const heading = document.createElement('div'); heading.className = 'place-group sorlo-favorites-heading'; heading.textContent = 'Favorites'; ui.places.append(heading);
-      const favorites = [...state.favorites];
+      const heading = document.createElement('div'); heading.className = 'place-group sorlo-favorites-heading'; heading.textContent = 'Sorlo Favorites'; ui.places.append(heading);
+      const favorites = sortedFavorites();
       if (!favorites.length) { const empty = document.createElement('div'); empty.className = 'favorite-empty'; empty.textContent = 'Use the star beside any item'; ui.places.append(empty); }
+      const groups = new Map();
       for (const favorite of favorites) {
-        const button = document.createElement('button'); button.type = 'button'; button.className = 'place favorite-place'; button.dataset.path = favorite; button.title = favorite;
-        const detail = state.favoriteDetails.get(favorite); const name = detail?.name || basename(favorite); const type = iconOf({ name, isDirectory: detail?.isDirectory, isSymlink: detail?.isSymlink });
-        const entry = { path: favorite, name, isDirectory: Boolean(detail?.isDirectory), isSymlink: Boolean(detail?.isSymlink), kind: detail?.kind || 'Favorite', size: null, modified: null, error: detail?.available === false ? 'This favorite is currently unavailable.' : undefined };
-        const icon = document.createElement('span'); icon.className = `favorite-type-icon file-icon ${type}`; icon.dataset.path = favorite; icon.append(makeIcon(type)); icon.setAttribute('aria-hidden', 'true');
-        if (detail?.available && !detail.isDirectory && !detail.isSymlink) applySystemIcon({ ...detail, error: null }, icon);
-        const label = document.createElement('span'); label.className = 'place-label'; label.textContent = name;
-        const star = document.createElement('span'); star.className = 'favorite-reference-star'; star.textContent = '★'; star.setAttribute('aria-hidden', 'true');
-        button.append(icon, label, star); button.setAttribute('aria-label', `${name}, ${detail?.kind || 'Favorite'}, Sorlo Favorite`);
-        button.draggable = true;
-        button.title = `${favorite}\nDrag to reorder; Alt+Up/Down to move`;
-        button.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
-        button.addEventListener('keydown', event => {
-          if (!event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
-          event.preventDefault(); event.stopPropagation();
-          const index = favorites.indexOf(favorite); const after = event.key === 'ArrowDown';
-          const target = favorites[index + (after ? 1 : -1)];
-          if (target) void reorderFavorite(favorite, target, after, true);
-        });
-        button.addEventListener('click', () => { if (Date.now() >= suppressFavoriteClickUntil) openSidebarLocation(() => { void activate(entry); }); });
-        button.addEventListener('contextmenu', event => { event.preventDefault(); openContextMenu(entry, event.clientX, event.clientY); });
-        ui.places.append(button);
+        const group = favoriteGroup(favorite);
+        if (!groups.has(group)) groups.set(group, []);
+        groups.get(group).push(favorite);
+      }
+      for (const [group, members] of groups) {
+        if (group) {
+          const label = document.createElement('div'); label.className = 'place-group favorite-group'; label.textContent = group; ui.places.append(label);
+        }
+        for (const favorite of members) {
+          const button = document.createElement('button'); button.type = 'button'; button.className = 'place favorite-place'; button.dataset.path = favorite; button.title = favorite;
+          const detail = state.favoriteDetails.get(favorite); const name = detail?.name || basename(favorite); const type = iconOf({ name, isDirectory: detail?.isDirectory, isSymlink: detail?.isSymlink });
+          const entry = { path: favorite, name, isDirectory: Boolean(detail?.isDirectory), isSymlink: Boolean(detail?.isSymlink), kind: detail?.kind || 'Favorite', size: null, modified: null, error: detail?.available === false ? 'This favorite is currently unavailable.' : undefined };
+          const icon = document.createElement('span'); icon.className = `favorite-type-icon file-icon ${type}`; icon.dataset.path = favorite; icon.append(makeIcon(type)); icon.setAttribute('aria-hidden', 'true');
+          if (detail?.available && !detail.isDirectory && !detail.isSymlink) applySystemIcon({ ...detail, error: null }, icon);
+          const label = document.createElement('span'); label.className = 'place-label'; label.textContent = name;
+          const star = document.createElement('span'); star.className = 'favorite-reference-star'; star.textContent = '★'; star.setAttribute('aria-hidden', 'true');
+          button.append(icon, label, star); button.setAttribute('aria-label', `${name}, ${detail?.kind || 'Favorite'}, Sorlo Favorite`);
+          button.draggable = true;
+          button.title = `${favorite}\nDrag to reorder; Alt+Up/Down to move`;
+          button.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
+          button.addEventListener('keydown', event => {
+            if (!event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+            event.preventDefault(); event.stopPropagation();
+            const index = favorites.indexOf(favorite); const after = event.key === 'ArrowDown';
+            const target = favorites[index + (after ? 1 : -1)];
+            if (target) void reorderFavorite(favorite, target, after, true);
+          });
+          button.addEventListener('click', () => { if (Date.now() >= suppressFavoriteClickUntil) openSidebarLocation(() => { void activate(entry); }); });
+          button.addEventListener('contextmenu', event => { event.preventDefault(); openContextMenu(entry, event.clientX, event.clientY); });
+          ui.places.append(button);
+        }
       }
     };
     for (const place of places) {
-      if (!place?.path) continue;
+      if (!place?.path || sidebarPreferences.hidden?.includes(place.path)) continue;
       const group = place.group || 'Locations';
       if (group !== previousGroup) {
         if (previousGroup === 'This computer') appendFavorites();
@@ -2078,20 +2208,23 @@
   assistantResizer.addEventListener('pointerup', stopAssistantResize); assistantResizer.addEventListener('pointercancel', stopAssistantResize);
   assistantResizer.addEventListener('keydown', event => { if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return; event.preventDefault(); const width = Number.parseInt(getComputedStyle(ui.workspace).getPropertyValue('--details-width'), 10) || 336; setDetailsWidth(event.key === 'Home' ? 240 : event.key === 'End' ? window.innerWidth * .55 : width + (event.key === 'ArrowLeft' ? 16 : -16)); });
   ui.filter.addEventListener('input', () => {
-    ui.viewport.scrollTop = 0; syncFilterControls(); saveActiveTab(); clearTimeout(state.contentSearchTimer);
-    if (state.searchContents) state.contentSearchTimer = setTimeout(() => { void applyFilterControls(); }, 280); else scheduleSort(true);
+    ui.viewport.scrollTop = 0;
+    cancelFolderSearch(Boolean(ui.filter.value.trim() && state.currentPath));
+    syncFilterControls();
+    saveActiveTab();
+    rebuildVisible();
+    if (state.searchPending) state.folderSearchTimer = setTimeout(() => { void applyFilterControls(); }, 280);
   });
   ui.searchContents.addEventListener('click', () => {
-    state.searchContents = !state.searchContents; state.contentMatches = new Map(); state.filters.content = '';
-    syncFilterControls(); saveActiveTab();
-    if (state.searchContents && ui.filter.value.trim()) void applyFilterControls(); else rebuildVisible();
+    state.searchContents = !state.searchContents;
+    void applyFilterControls();
     openFolderSearch();
   });
   ui.clearSearch.addEventListener('click', clearAllFilters);
   ui.clearFilters.addEventListener('click', clearAllFilters);
   ui.toggleFilters.addEventListener('click', () => { const open = ui.filterPanel.hidden; ui.filterPanel.hidden = !open; ui.toggleFilters.setAttribute('aria-expanded', String(open)); ui.toggleFilters.title = open ? 'Hide filters' : 'Show filters'; if (open) ui.filterFrom.focus(); });
-  ui.applyFilters.addEventListener('click', () => { void applyFilterControls(); });
-  ui.filterPanel.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target instanceof HTMLInputElement) { event.preventDefault(); void applyFilterControls(); } });
+  ui.applyFilters.addEventListener('click', () => { void applyFilterControls(true); });
+  ui.filterPanel.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target instanceof HTMLInputElement) { event.preventDefault(); void applyFilterControls(true); } });
   ui.saveNote.addEventListener('click', () => {
     const entry = state.assistantEntry; if (!entry) return;
     const note = ui.assistantNote.value.trim(); if (note) state.notes[entry.path] = note; else delete state.notes[entry.path];
@@ -2434,8 +2567,24 @@
       for (const frame of ui.workspace.querySelectorAll('.pane-frame')) if (frame.contentWindow !== event.source) frame.contentWindow.postMessage(message, '*');
     }
   });
+  if (paneMode) window.addEventListener('message', event => {
+    if (event.source !== window.parent || event.data?.type !== 'sorlo-restore-tabs') return;
+    pendingPaneTabs = event.data.tabs;
+    if (workspaceReady) {
+      state.tabs = [];
+      state.activeTabId = null;
+      restoreTabs(pendingPaneTabs, explicitLaunchPath || state.home);
+      pendingPaneTabs = null;
+    }
+  });
   if (!paneMode) window.addEventListener('message', event => {
-    const trustedFrame = [...ui.workspace.querySelectorAll('.pane-frame')].some(item => item.contentWindow === event.source);
+    const childFrame = [...ui.workspace.querySelectorAll('.pane-frame')].find(item => item.contentWindow === event.source);
+    const trustedFrame = Boolean(childFrame);
+    if (trustedFrame && event.data?.type === 'sorlo-workspace-tabs') {
+      paneWorkspaces.set(childFrame, event.data.tabs);
+      saveWorkspace();
+      return;
+    }
     if (trustedFrame && event.data?.type === 'sorlo-open-tasks' && typeof event.data.scope === 'string' && Array.isArray(event.data.samples)) {
       window.sorloTasks?.open({ scope: event.data.scope, samples: event.data.samples.filter(item => typeof item === 'string').slice(0, 100) });
       return;
@@ -2500,7 +2649,12 @@
     event.preventDefault(); selectIndex(next, true, { range: event.shiftKey, additive: event.shiftKey && mod });
   });
   function setSort(key) {
-    state.sortDir = state.sortKey === key ? -state.sortDir : 1;
+    applySort(key, state.sortKey === key ? -state.sortDir : 1);
+    if (!$('remember-folder-views').checked) savePreference('sorlo.default-sort', [state.sortKey, state.sortDir]);
+    saveFolderView();
+  }
+  function applySort(key, direction) {
+    state.sortDir = direction === -1 ? -1 : 1;
     state.sortKey = key;
     savePreferences({ sortKey: key, sortDirection: state.sortDir === 1 ? 'ascending' : 'descending' });
     syncSortIndicators(); scheduleSort(true);
@@ -2730,9 +2884,266 @@
     document.documentElement.dataset.fontSize = value;
     scheduleRender();
   });
-  bindAppearanceSelect($('background-select'), 'sorlo.background', 'theme', value => {
-    document.documentElement.dataset.fileBackground = value;
+  const backgroundSelect = $('background-select');
+  const chooseBackground = $('choose-background');
+  const resetBackground = $('reset-background');
+  const backgroundStatus = $('background-status');
+  const backgroundImageKey = 'sorlo.background-image';
+  const backgroundVisibilityKey = 'sorlo.background-visibility';
+  const backgroundVisibility = $('background-visibility');
+  const visibilityControl = $('background-visibility-control');
+  function applyBackgroundVisibility(value) {
+    backgroundVisibility.value = value || '65';
+    backgroundVisibility.setAttribute('aria-valuetext', `${backgroundVisibility.value}%`);
+    document.documentElement.style.setProperty('--custom-file-tint-strength', `${100 - Number(backgroundVisibility.value)}%`);
+  }
+  try { applyBackgroundVisibility(localStorage.getItem(backgroundVisibilityKey)); }
+  catch { applyBackgroundVisibility(null); }
+  backgroundVisibility.addEventListener('input', () => applyBackgroundVisibility(backgroundVisibility.value));
+  backgroundVisibility.addEventListener('change', () => {
+    try { localStorage.setItem(backgroundVisibilityKey, backgroundVisibility.value); }
+    catch { backgroundStatus.textContent = 'Sorlo could not save background visibility.'; }
   });
+  let backgroundImage = '';
+  function applyBackground() {
+    const custom = Boolean(backgroundImage);
+    backgroundSelect.querySelector('[value="custom"]').disabled = !custom;
+    resetBackground.disabled = !custom && backgroundSelect.value === 'theme';
+    visibilityControl.hidden = !custom || backgroundSelect.value !== 'custom';
+    $('background-fit-control').hidden = visibilityControl.hidden;
+    $('background-position-control').hidden = visibilityControl.hidden;
+    document.documentElement.dataset.fileBackground = backgroundSelect.value === 'custom' && !custom ? 'theme' : backgroundSelect.value;
+    if (custom) document.documentElement.style.setProperty('--custom-file-image', `url("${backgroundImage}")`);
+    else document.documentElement.style.removeProperty('--custom-file-image');
+  }
+  function readBackgroundImage(value) {
+    backgroundImage = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(value || '') ? value : '';
+    applyBackground();
+  }
+  try { readBackgroundImage(localStorage.getItem(backgroundImageKey)); } catch { /* Use the theme background. */ }
+  bindAppearanceSelect(backgroundSelect, 'sorlo.background', 'theme', applyBackground);
+  window.addEventListener('storage', event => {
+    if (event.key === backgroundImageKey) readBackgroundImage(event.newValue);
+    if (event.key === backgroundVisibilityKey) applyBackgroundVisibility(event.newValue);
+  });
+  chooseBackground.addEventListener('click', async () => {
+    chooseBackground.disabled = true;
+    backgroundStatus.textContent = '';
+    try {
+      const selected = await api.chooseBackground();
+      if (!selected) return;
+      localStorage.setItem(backgroundImageKey, selected);
+      readBackgroundImage(selected);
+      backgroundSelect.value = 'custom';
+      backgroundSelect.dispatchEvent(new Event('change'));
+      backgroundStatus.textContent = 'Custom background saved.';
+    } catch (error) {
+      backgroundStatus.textContent = error.name === 'QuotaExceededError'
+        ? 'Sorlo could not save this background. Try a smaller image.'
+        : errorText(error, 'The background image could not be loaded.').replace(/^Error invoking remote method '[^']+': Error: /, '');
+    } finally { chooseBackground.disabled = false; }
+  });
+  resetBackground.addEventListener('click', () => {
+    try {
+      localStorage.removeItem(backgroundImageKey);
+      readBackgroundImage('');
+      backgroundSelect.value = 'theme';
+      backgroundSelect.dispatchEvent(new Event('change'));
+      backgroundStatus.textContent = 'Theme background restored.';
+    } catch { backgroundStatus.textContent = 'Sorlo could not reset the saved background.'; }
+  });
+  bindAppearanceSelect($('background-fit'), 'sorlo.background-fit', 'fill', value => {
+    document.documentElement.dataset.backgroundFit = value;
+  });
+  bindAppearanceSelect($('background-position'), 'sorlo.background-position', 'center', value => {
+    document.documentElement.style.setProperty('--custom-file-position', value);
+  });
+  bindAppearanceSelect($('summary-style'), 'sorlo.summary-style', 'balanced', () => {});
+  const savedModel = $('local-model-setting');
+  try { savedModel.value = localStorage.getItem('sorlo.local-model') || ''; } catch { /* Use the launch model. */ }
+  if (window.askSorlo) {
+    void window.askSorlo.settings().then(settings => {
+      if (settings.ollamaModel) savedModel.placeholder = settings.ollamaModel;
+    }).catch(() => {});
+  }
+  $('save-local-model').addEventListener('click', () => {
+    const value = savedModel.value.trim();
+    const status = $('local-model-status');
+    if (value && (!/^[\w./:-]{1,128}$/.test(value) || /cloud|https?:/i.test(value))) {
+      status.textContent = 'Enter the name of an installed local Ollama model.';
+      return;
+    }
+    try {
+      if (value) localStorage.setItem('sorlo.local-model', value);
+      else localStorage.removeItem('sorlo.local-model');
+      status.textContent = value ? 'Local model saved.' : 'Using the launch setting.';
+      window.dispatchEvent(new Event('sorlo-local-model-changed'));
+    } catch { status.textContent = 'Sorlo could not save the model setting.'; }
+  });
+  const rememberViews = $('remember-folder-views');
+  const columnSettings = [...document.querySelectorAll('[data-column-setting]')];
+  function applyColumns(hidden = []) {
+    for (const input of columnSettings) {
+      input.checked = !hidden.includes(input.dataset.columnSetting);
+      document.documentElement.toggleAttribute('data-hide-column-' + input.dataset.columnSetting, !input.checked);
+    }
+  }
+  function hiddenColumns() {
+    return columnSettings.filter(input => !input.checked).map(input => input.dataset.columnSetting);
+  }
+  function saveFolderView() {
+    if (!state.currentPath || !rememberViews.checked) return;
+    const views = new Map(readPreference(folderViewsKey, []));
+    views.delete(state.currentPath);
+    views.set(state.currentPath, { layout: state.layoutMode, sort: [state.sortKey, state.sortDir], hidden: hiddenColumns() });
+    savePreference(folderViewsKey, [...views].slice(-300));
+  }
+  function restoreFolderView(path) {
+    const view = rememberViews.checked ? new Map(readPreference(folderViewsKey, [])).get(path) : null;
+    let layout;
+    try { layout = localStorage.getItem('morrow.layoutMode'); } catch { /* Use the default layout. */ }
+    const settings = prefs.get();
+    const [sort, direction] = view?.sort || [settings.sortKey, settings.sortDirection === 'descending' ? -1 : 1];
+    applyColumns(view?.hidden || readPreference('sorlo.hidden-columns', []));
+    setLayoutMode(view?.layout || settings.layoutMode || layout || 'comfortable-list', false);
+    applySort([...columns, 'name', 'recent', 'least'].includes(sort) ? sort : 'name', direction);
+  }
+  rememberViews.checked = readPreference('sorlo.remember-folder-views', false);
+  rememberViews.addEventListener('change', () => {
+    savePreference('sorlo.remember-folder-views', rememberViews.checked);
+    if (rememberViews.checked) saveFolderView();
+    else restoreFolderView(state.currentPath);
+  });
+  for (const input of columnSettings) input.addEventListener('change', () => {
+    const hidden = hiddenColumns();
+    applyColumns(hidden);
+    if (rememberViews.checked) saveFolderView();
+    else savePreference('sorlo.hidden-columns', hidden);
+  });
+
+  function syncSidebarSettings() {
+    const location = $('sidebar-location');
+    const oldLocation = location.value;
+    location.replaceChildren(...displayedPlaces.map(place => new Option(place.name + (sidebarPreferences.hidden?.includes(place.path) ? ' (hidden)' : ''), place.path)));
+    if ([...location.options].some(option => option.value === oldLocation)) location.value = oldLocation;
+    $('toggle-sidebar-location').disabled = !location.value;
+    $('toggle-sidebar-location').textContent = sidebarPreferences.hidden?.includes(location.value) ? 'Show location' : 'Hide location';
+    const favorite = $('sidebar-favorite');
+    const oldFavorite = favorite.value;
+    favorite.replaceChildren(...sortedFavorites().map(path => new Option(state.favoriteDetails.get(path)?.name || basename(path), path)));
+    if ([...favorite.options].some(option => option.value === oldFavorite)) favorite.value = oldFavorite;
+    const members = sortedFavorites().filter(path => favoriteGroup(path) === favoriteGroup(favorite.value));
+    const index = members.indexOf(favorite.value);
+    $('favorite-group').value = favoriteGroup(favorite.value);
+    $('save-favorite-group').disabled = !favorite.value;
+    $('favorite-up').disabled = index <= 0;
+    $('favorite-down').disabled = index < 0 || index === members.length - 1;
+  }
+  function saveSidebar(preferences) {
+    if (!savePreference(sidebarKey, preferences)) return;
+    sidebarPreferences = preferences;
+    renderPlaces(displayedPlaces);
+    updateNavigation();
+  }
+  $('sidebar-location').addEventListener('change', syncSidebarSettings);
+  $('sidebar-favorite').addEventListener('change', syncSidebarSettings);
+  $('toggle-sidebar-location').addEventListener('click', () => {
+    const path = $('sidebar-location').value;
+    const hidden = new Set(sidebarPreferences.hidden || []);
+    if (hidden.has(path)) hidden.delete(path); else hidden.add(path);
+    saveSidebar({ ...sidebarPreferences, hidden: [...hidden] });
+  });
+  $('save-favorite-group').addEventListener('click', () => {
+    const path = $('sidebar-favorite').value;
+    const groups = { ...sidebarPreferences.groups, [path]: $('favorite-group').value.trim() };
+    if (!groups[path]) delete groups[path];
+    saveSidebar({ ...sidebarPreferences, groups });
+  });
+  for (const [id, delta] of [['favorite-up', -1], ['favorite-down', 1]]) {
+    $(id).addEventListener('click', () => {
+      const path = $('sidebar-favorite').value;
+      const order = sortedFavorites();
+      const members = order.filter(item => favoriteGroup(item) === favoriteGroup(path));
+      const next = members[members.indexOf(path) + delta];
+      if (!next) return;
+      void reorderFavorite(path, next, delta > 0);
+    });
+  }
+  window.addEventListener('storage', event => {
+    if (event.key !== sidebarKey) return;
+    sidebarPreferences = readPreference(sidebarKey, {});
+    renderPlaces(displayedPlaces);
+    updateNavigation();
+  });
+  const startupFolderKey = 'sorlo.startup-folder';
+  const restoreWorkspace = $('restore-workspace');
+  restoreWorkspace.checked = readPreference(workspaceRestoreKey, false);
+  function showStartupFolder(folder) {
+    const cloudRoot = state.home + '/Library/Mobile Documents/com~apple~CloudDocs';
+    $('startup-folder-path').textContent = folder.startsWith(cloudRoot + '/') ? 'iCloud Drive → ' + folder.slice(cloudRoot.length + 1) : folder || 'Home';
+    $('startup-folder-path').title = folder;
+  }
+  function saveStartupFolder(folder) {
+    if (!savePreference(startupFolderKey, folder)) {
+      $('startup-status').textContent = 'Sorlo could not save the startup folder.';
+      return;
+    }
+    showStartupFolder(folder);
+    $('startup-status').textContent = 'Startup folder saved.';
+  }
+  $('choose-startup-folder').addEventListener('click', async () => {
+    try {
+      const folder = await api.chooseSetupFolder('startup');
+      if (!folder) return;
+      if (!await api.canOpenFolder(folder)) throw new Error('Sorlo could not access this folder.');
+      saveStartupFolder(folder);
+    } catch (error) { $('startup-status').textContent = errorText(error, 'Could not choose a startup folder.'); }
+  });
+  $('use-home-startup').addEventListener('click', () => saveStartupFolder(''));
+  restoreWorkspace.addEventListener('change', () => {
+    savePreference(workspaceRestoreKey, restoreWorkspace.checked);
+    if (restoreWorkspace.checked) saveWorkspace();
+  });
+  function workspaceTabs() {
+    return {
+      paths: state.tabs.map(tab => tab.path).slice(0, 40),
+      active: state.tabs.findIndex(tab => tab.id === state.activeTabId)
+    };
+  }
+  function saveWorkspace() {
+    if (paneMode) {
+      if (state.tabs.length) window.parent.postMessage({ type: 'sorlo-workspace-tabs', tabs: workspaceTabs() }, '*');
+      return;
+    }
+    if (!workspaceReady || explicitLaunchPath || !restoreWorkspace.checked || !state.tabs.length) return;
+    const secondary = !ui.secondaryBrowser.hidden && ui.secondaryBrowser.querySelector('.pane-frame');
+    const docked = state.dockedPanes.filter(pane => pane.frame && paneWorkspaces.has(pane.frame)).map(pane => ({
+      position: pane.position, tabs: paneWorkspaces.get(pane.frame)
+    }));
+    savePreference(workspaceKey, {
+      tabs: workspaceTabs(), split: Boolean(secondary), secondary: secondary ? paneWorkspaces.get(secondary) : null, docked
+    });
+  }
+  async function availableWorkspaceTabs(snapshot) {
+    if (!Array.isArray(snapshot?.paths)) return null;
+    const candidates = snapshot.paths.slice(0, 40);
+    const availability = await Promise.all(candidates.map(path => api.canOpenFolder(path)));
+    const paths = candidates.filter((_, index) => availability[index]);
+    return { paths, active: paths.indexOf(candidates[snapshot.active]) };
+  }
+  function restoreTabs(snapshot, fallback) {
+    const paths = Array.isArray(snapshot?.paths) ? snapshot.paths.filter(path => typeof path === 'string' && path).slice(0, 40) : [];
+    if (!paths.length) { createTab(fallback, true); return; }
+    const tabs = paths.map(path => createTab(path, false, state.tabs.length, true));
+    switchTab(tabs[snapshot.active]?.id || tabs[0].id);
+  }
+  function restorePaneTabs(frame, snapshot) {
+    if (!snapshot?.paths?.length) return;
+    // The child queues the snapshot if its initial folder is still loading.
+    paneWorkspaces.set(frame, snapshot);
+    frame.addEventListener('load', () => frame.contentWindow.postMessage({ type: 'sorlo-restore-tabs', tabs: snapshot }, '*'), { once: true });
+  }
+
   bindAppearanceToggle($('storage-meters-setting'), 'storage-meters');
   bindAppearanceToggle($('item-count-setting'), 'item-count');
   bindAppearanceToggle($('status-bar-setting'), 'status-bar');
@@ -2797,9 +3208,10 @@
       }
     });
   }
-  Promise.resolve(api.getPlaces()).then((data) => {
+  Promise.resolve(api.getPlaces()).then(async (data) => {
     state.home = data.home || '';
     state.separator = data.separator || '/';
+    if (data.platform === 'win32') ui.contextMenu.querySelector('[data-menu-action="trash"]').textContent = 'Move to Recycle Bin…';
     ui.revealLabel.textContent = data.platform === 'darwin' ? 'Reveal in Finder' : 'Show in File Explorer';
     basePlaces = data.places || [];
     renderPlaces(basePlaces);
@@ -2807,8 +3219,33 @@
       applyFavorites(favorites);
       try { localStorage.removeItem('sorlo.favorites'); } catch { /* Migration cleanup is optional. */ }
     }).catch(error => { state.error = errorText(error, 'Sorlo Favorites could not be loaded.'); updateStatus(); });
-    const launchPath = new URLSearchParams(window.location.search).get('path');
-    createTab(launchPath || state.home || data.places?.[0]?.path, true);
+    let savedStartup = readPreference(startupFolderKey, null);
+    if (!paneMode && !explicitLaunchPath && savedStartup === null && data.startupFolder && await api.canOpenFolder(data.startupFolder)) {
+      savedStartup = data.startupFolder;
+      savePreference(startupFolderKey, savedStartup);
+    }
+    showStartupFolder(savedStartup || '');
+    const startup = !paneMode && !explicitLaunchPath && savedStartup && await api.canOpenFolder(savedStartup) ? savedStartup : '';
+    if (!paneMode && !explicitLaunchPath && savedStartup && !startup) $('startup-status').textContent = 'Startup folder unavailable. Sorlo will use Home.';
+    const fallback = explicitLaunchPath || startup || state.home || data.places?.[0]?.path;
+    const saved = !paneMode && !explicitLaunchPath && restoreWorkspace.checked ? readPreference(workspaceKey, null) : null;
+    if (saved?.tabs?.paths?.length) {
+      const docked = (saved.docked || []).slice(0, 4);
+      const [primary, secondary, ...dockTabs] = await Promise.all([
+        availableWorkspaceTabs(saved.tabs), availableWorkspaceTabs(saved.secondary),
+        ...docked.map(pane => availableWorkspaceTabs(pane.tabs))
+      ]);
+      restoreTabs(primary, fallback);
+      if (saved.split) setSplitOpen(true, true, secondary);
+      for (const [index, pane] of docked.entries()) {
+        const tabs = dockTabs[index];
+        const path = tabs?.paths[tabs.active] || tabs?.paths[0];
+        if (path) makeDockedPane(path, pane.position, null, tabs);
+      }
+    } else restoreTabs(pendingPaneTabs, fallback);
+    pendingPaneTabs = null;
+    workspaceReady = true;
+    saveWorkspace();
     void refreshDrives(true);
   }).catch((error) => { state.error = errorText(error); updateStatus(); updateEmpty(); });
 })();

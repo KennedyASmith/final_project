@@ -71,4 +71,4 @@ function draftAnswer(turn, result) {
   return { ...response(text, sources), omitted: readable.length - sources.length };
 }
 
-module.exports = { planTurn, draftAnswer };
+module.exports = { planTurn, draftAnswer, summarizeFile: require('./local-summary').summarizeFile };

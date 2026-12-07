@@ -1,0 +1,96 @@
+#sorlo-setup {
+  width: min(860px, calc(100vw - 36px));
+  max-height: calc(100dvh - 36px);
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--ink) 19%, transparent);
+  border-radius: 22px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--pane) 91%, transparent);
+  backdrop-filter: blur(28px) saturate(1.2);
+  box-shadow: 0 32px 100px #08121c66, inset 0 1px #ffffff35;
+  font: inherit;
+  font-family: var(--appearance-font, inherit);
+}
+#sorlo-setup::backdrop {
+  background: radial-gradient(ellipse at 65% 38%, #4281be36, #111a2c75 75%);
+  backdrop-filter: blur(12px);
+}
+body:has(> #sorlo-setup[open]) > .app-shell { filter: blur(7px); }
+.setup-shell { display: flex; flex-direction: column; min-height: min(540px, calc(100dvh - 38px)); }
+.setup-header, .setup-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 30px; }
+.setup-brand { display: inline-flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 700; }
+.setup-brand img { width: 28px; height: 28px; object-fit: contain; }
+.setup-steps { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 30px 14px; border-bottom: 1px solid var(--line); }
+.setup-content { flex: 1; padding: 28px 30px; font-size: 1rem; }
+.setup-content h1 { font-size: clamp(27px, 4.6vw, 43px); line-height: 1.04; letter-spacing: -.04em; margin: 0 0 20px; }
+.setup-content p { margin: 0 0 16px; line-height: 1.5; }
+.setup-content label, .setup-content input, .setup-content select { font: inherit; }
+.setup-content input[type=text], .setup-content select {
+  padding: 9px 11px; width: 100%; border: 1px solid var(--line); border-radius: 8px;
+  color: var(--ink); background: var(--main);
+}
+#sorlo-setup button {
+  font: inherit; font-weight: 600; padding: 8px 13px; border: 1px solid var(--line);
+  border-radius: 9px; color: var(--ink); background: var(--main);
+}
+#sorlo-setup button:hover:not(:disabled) { border-color: var(--blue); }
+#sorlo-setup button:disabled { opacity: .5; }
+#sorlo-setup :focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+#sorlo-setup h1:focus { outline: none; }
+#sorlo-setup .setup-steps button, #setup-skip { background: transparent; border-color: transparent; }
+#sorlo-setup .setup-steps [aria-current=step] { background: color-mix(in srgb, var(--blue) 23%, var(--pane)); border-color: var(--blue); }
+#sorlo-setup #setup-next { background: #245b99; color: white; border-color: #558fd1; min-width: 120px; }
+.setup-footer { border-top: 1px solid var(--line); }
+.setup-welcome, .setup-appearance { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.setup-welcome { align-items: center; }
+.setup-welcome label { display: block; margin: 25px 0 7px; }
+.setup-art { display: grid; place-items: center; min-height: 215px; background: radial-gradient(ellipse, #629ad75e, transparent 69%); }
+.setup-art img { width: min(175px, 100%); filter: drop-shadow(0 16px 20px #0e2b4b61); }
+#setup-display-controls { display: grid; gap: 10px; }
+#setup-display-controls label { display: grid; grid-template-columns: 1fr 1.6fr; align-items: center; gap: 8px; }
+.setup-preview, .setup-folder {
+  background: color-mix(in srgb, var(--main) 78%, transparent);
+  border: 1px solid var(--line); border-radius: 12px; padding: 14px;
+}
+.setup-preview h2 { font-size: 1em; margin: 0 0 12px; }
+.setup-preview-bar { display: flex; justify-content: space-between; padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px 7px 0 0; }
+.setup-preview ul {
+  margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-top: 0;
+  background: var(--file-area, var(--main)); color: var(--file-ink, var(--ink)); border-radius: 0 0 7px 7px;
+}
+.setup-preview li { display: flex; align-items: center; gap: 8px; padding: 8px 11px; }
+.setup-preview li + li { border-top: 1px solid var(--line); }
+.setup-preview svg { width: 16px; height: 16px; fill: #6d99d0; }
+:root[data-font-size=large] .setup-preview { font-size: 1.12em; }
+:root[data-font-size=extra-large] .setup-preview { font-size: 1.25em; }
+.setup-uses { border: 0; padding: 0; margin: 0 0 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.setup-uses legend { margin-bottom: 9px; }
+.setup-uses label { display: grid; grid-template-columns: auto 1fr; align-content: start; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.setup-uses label:has(input:checked) { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 14%, var(--pane)); }
+.setup-uses span { grid-column: 1 / -1; }
+#setup-workflow-list details { border: 1px solid var(--line); border-radius: 9px; padding: 10px; margin-top: 7px; }
+#setup-workflow-list details p { margin: 8px 0 0; }
+#setup-workflow-list summary { cursor: pointer; }
+.setup-privacy { display: grid; gap: 16px; }
+.setup-privacy > label { display: flex; align-items: start; gap: 10px; }
+.setup-privacy small { display: block; font-size: .9em; margin-top: 3px; }
+.setup-folder p { margin: 4px 0 9px; }
+#setup-folder-name { display: block; margin-top: 8px; overflow-wrap: anywhere; }
+@media (max-width: 630px) {
+  .setup-header, .setup-footer, .setup-steps, .setup-content { padding-inline: 17px; }
+  .setup-welcome, .setup-appearance { grid-template-columns: 1fr; }
+  .setup-art { display: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  #sorlo-setup { background: var(--pane); backdrop-filter: none; }
+  #sorlo-setup::backdrop { background: #111a2cdd; backdrop-filter: none; }
+  body:has(> #sorlo-setup[open]) > .app-shell { filter: none; }
+}
+
+:root[data-file-background=animated] .setup-preview ul {
+  background-image: linear-gradient(125deg, #17334a, #28324e, #20413e, #352a48, #17334a);
+  background-size: 240% 240%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-file-background=animated] .setup-preview ul { animation: file-gradient-shift 18s ease infinite; }
+}

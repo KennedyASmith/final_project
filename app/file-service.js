@@ -213,6 +213,24 @@ function isPathInside(parent, candidate) {
   return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative));
 }
 
+async function trashItem(input, confirm, moveToSystemTrash) {
+  if (!validPath(input) || !path.isAbsolute(input)) throw new Error('Invalid path for Trash.');
+  const location = path.resolve(input);
+  if (location === path.parse(location).root) throw new Error('A filesystem root cannot be moved to Trash.');
+  const original = await fs.promises.lstat(location, { bigint: true });
+  if (!original.isFile() && !original.isDirectory()) throw new Error('Only regular files and folders can be moved to Trash.');
+  if (!await confirm(location, original.isDirectory())) return 'canceled';
+
+  // Recheck the target after the confirmation dialog, when another process may have replaced it.
+  const current = await fs.promises.lstat(location, { bigint: true });
+  if (current.dev !== original.dev || current.ino !== original.ino ||
+      current.birthtimeNs !== original.birthtimeNs || current.mode !== original.mode) {
+    throw new Error('This item changed while awaiting confirmation. Refresh and try again.');
+  }
+  await moveToSystemTrash(location);
+  return 'trashed';
+}
+
 async function moveItem(sourceInput, destinationDirectoryInput) {
   if (!validPath(sourceInput) || !validPath(destinationDirectoryInput)) throw new Error('Invalid move path.');
   const source = expandPath(sourceInput);
@@ -427,6 +445,49 @@ async function searchFileContents(inputs, query) {
   return results;
 }
 
+async function searchFolder(input, query, includeContents = false, isCanceled = () => false) {
+  if (!validPath(input) || typeof query !== 'string' || !query.trim()) throw new Error('Invalid folder search.');
+  const root = expandPath(input);
+  const needle = query.trim().normalize('NFC').toLocaleLowerCase();
+  const directories = [root];
+  const entries = [];
+  let inspected = 0;
+  let contentFiles = 0;
+  let skipped = 0;
+  let contentLimited = false;
+  for (let index = 0; index < directories.length; index++) {
+    if (isCanceled()) break;
+    const directory = directories[index];
+    try {
+      const handle = await fs.promises.opendir(directory);
+      for await (const item of handle) {
+        if (isCanceled()) return { entries: [], skipped: 0, limited: false };
+        if (inspected++ >= 50000 || entries.length >= 2000) {
+          return { entries, skipped, limited: true };
+        }
+        const location = path.join(directory, item.name);
+        if (item.isDirectory()) directories.push(location);
+        const nameMatches = item.name.normalize('NFC').toLocaleLowerCase().includes(needle);
+        let snippet;
+        if (!nameMatches && includeContents && item.isFile() && isTextFile(location)) {
+          if (contentFiles < 500) {
+            contentFiles++;
+            const [match] = await searchFileContents([location], query);
+            snippet = match?.snippet;
+          } else contentLimited = true;
+        }
+        if (nameMatches || snippet !== undefined) {
+          entries.push({ ...await statEntry(directory, item.name), snippet });
+        }
+      }
+    } catch (error) {
+      if (index === 0) throw error;
+      skipped++;
+    }
+  }
+  return { entries, skipped, limited: contentLimited };
+}
+
 async function analyzeStorage(input) {
   if (!validPath(input)) throw new Error('Invalid storage path.');
   const root = expandPath(input);
@@ -457,4 +518,4 @@ async function analyzeStorage(input) {
   return { files: files.slice(0, 100), inspected, denied, limited: limited || queue.length > 0, totalBytes: files.reduce((sum, file) => sum + file.size, 0) };
 }
 
-module.exports = { describeError, validPath, expandPath, completeDirectories, listChildren, inspectFolder, getPlaces, getDrives, statEntry, isPathInside, moveItem, moveItems, copyItems, renameItem, createFolder, previewFile, searchFileContents, analyzeStorage };
+module.exports = { describeError, validPath, expandPath, completeDirectories, listChildren, inspectFolder, getPlaces, getDrives, statEntry, isPathInside, trashItem, moveItem, moveItems, copyItems, renameItem, createFolder, previewFile, searchFileContents, searchFolder, analyzeStorage };

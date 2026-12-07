@@ -20,6 +20,9 @@ const assert = require('node:assert/strict');
     const childEnv = { ...process.env }; delete childEnv.ELECTRON_RUN_AS_NODE;
     electron = await _electron.launch({ executablePath: require('electron'), args: [root], cwd: root, env: childEnv });
     const page = await electron.firstWindow();
+    await page.evaluate(() => {
+      if (document.getElementById('sorlo-setup').open) document.getElementById('setup-skip').click();
+    });
     await page.locator('#path-display .edit-path').click();
     await page.locator('#path-input').fill(fixture);
     await page.locator('#path-form button').click();

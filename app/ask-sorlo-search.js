@@ -449,4 +449,4 @@ async function readContext(scope, signal, env = process.env, progress = () => {}
   return { sources, result, omitted: Math.max(0, candidates.length - sources.length), limited };
 }
 
-module.exports = { search, validLocation, verifiedPath, parseQuery, AskSorloDateError, readContext };
+module.exports = { extract, search, validLocation, verifiedPath, parseQuery, AskSorloDateError, readContext };
