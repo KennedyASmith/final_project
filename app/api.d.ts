@@ -30,7 +30,7 @@ export type PreviewResult =
   | { type: 'document'; format: 'DOCX' | 'RTF'; fidelity: 'reduced'; text: string; truncated: boolean; title?: string; author?: string; thumbnailDataUrl?: string }
   | { type: 'presentation'; format: 'PPTX'; fidelity: 'reduced'; slideCount: number; slides: PreviewSlide[]; truncated: boolean; title?: string; author?: string; thumbnailDataUrl?: string }
   | { type: 'unsupported'; format?: string; reason: string }
-  | { type: 'error'; code: 'invalid-format' | 'locked' | 'malformed'; message: string };
+  | { type: 'error'; code: 'invalid-format' | 'locked' | 'malformed' | 'access-denied' | 'missing'; systemCode?: 'EACCES' | 'EPERM' | 'ENOENT' | 'ENOTDIR'; message: string };
 
 export interface FilemeadowAPI {
   getPlaces(): Promise<{
@@ -67,12 +67,14 @@ export interface FilemeadowAPI {
   revealPath(path: string): Promise<string>;
 }
 
-export interface AskSorloScope { folder?: string; files?: string[]; recursive?: boolean }
+export interface AskSorloScope { folder?: string; files?: string[]; folders?: string[]; recursive?: boolean }
 export interface AskSorloFilters { from?: string; to?: string; mode?: '' | 'anywhere' | 'headings' | 'names'; types?: string }
 export interface AskSorloFile { path: string; name: string }
 export interface AskSorloExcerpt { text: string; location: string; key: string; heading?: boolean }
 export interface AskSorloSource extends AskSorloFile { id: number; excerpts: AskSorloExcerpt[] }
 export interface AskSorloAnswer { label: string; text: string; sources: AskSorloSource[]; omitted?: number }
+export interface AskSorloToolPreview { action: string; path: string; destination?: string; oldText?: string; newText?: string }
+export interface AskSorloChange { id: string; summary: string; preview: AskSorloToolPreview; undoable: boolean; restoreHint?: string }
 export interface AskSorloResult {
   matches: Array<AskSorloFile & { confidence: boolean; excerpts: AskSorloExcerpt[] }>;
   checked: AskSorloFile[];
@@ -84,22 +86,34 @@ export interface AskSorloResult {
   topic: string;
 }
 export interface AskSorloAPI {
-  session(conversation: string, previous?: { topic: string; paths: string[] }): Promise<void>;
-  run(input: { id: string; conversation: string; question: string; scope: AskSorloScope; filters: AskSorloFilters; newScope?: boolean }): Promise<{ result: AskSorloResult | null; answer: AskSorloAnswer; searchedScope?: AskSorloScope }>;
+  session(conversation: string, previous?: { history: Array<{ role: 'user' | 'assistant'; content: string }> }): Promise<string[]>;
+  settings(): Promise<{ providers: { openai: { configured: boolean; model: string }; claude: { configured: boolean; model: string }; chatgpt: { connected: boolean; email: string } } }>;
+  signIn(): Promise<{ connected: boolean; email: string }>;
+  cancelSignIn(): Promise<void>;
+  signOut(): Promise<{ revoked: boolean }>;
+  models(provider?: 'chatgpt' | 'ollama'): Promise<Array<{ id: string; name: string }>>;
+  accountPage(provider: 'openai' | 'claude'): Promise<void>;
+  configure(input: { provider?: 'openai' | 'claude'; apiKey?: string; clear?: boolean }): Promise<{ configured: boolean }>;
+  send(request: string, token: string): Promise<AskSorloAnswer>;
+  toolDecision(request: string, decision: 'once' | 'session' | 'apply' | 'deny'): Promise<void>;
+  undoChange(change: string): Promise<{ summary: string }>;
+  run(input: { id: string; conversation: string; question: string; scope: AskSorloScope; temporaryAccess?: boolean; model: 'openai' | 'chatgpt' | 'claude' | 'ollama'; modelName?: string; permissions: { read: boolean; create: boolean; edit: boolean; move: boolean; delete: boolean } }): Promise<{ result: AskSorloResult; searchedScope: AskSorloScope; review: { token: string; requestId: string; provider: string; model: string; body: unknown; sources: AskSorloSource[]; omitted: number; limited: boolean } }>;
   stop(request: string): Promise<void>;
   sourceStatus(paths: string[]): Promise<Array<'available' | 'missing' | 'unavailable'>>;
   onProgress(callback: (progress: { id: string; count: number }) => void): () => void;
+  onToolRequest(callback: (request: { id: string; preview: AskSorloToolPreview; sessionAllowed: boolean }) => void): () => void;
+  onToolComplete(callback: (result: { id: string; change: AskSorloChange }) => void): () => void;
 }
 
 declare global {
-  interface Window { filemeadow: FilemeadowAPI; askSorlo?: AskSorloAPI; folderTasks?: FolderTasksAPI }
+  interface Window { filemeadow: FilemeadowAPI; askSorlo?: AskSorloAPI; folderTasks?: FolderTasksAPI; sorloSettings: { get(): SorloPreferences; update(patch: Partial<SorloPreferences>): SorloPreferences; defaults: Readonly<SorloPreferences> } }
 }
 
 export interface FolderTaskRule {
   id: string;
   /** Lowercase extensions without dots, or '*' for all regular files. */
   extensions: string[];
-  action: 'copy' | 'move' | 'rename' | 'ai-action' | 'ai-categorize';
+  action: 'copy' | 'move' | 'rename' | 'unzip' | 'delete' | 'ai-action' | 'ai-categorize';
   /** AI Action settings only. Both permissions default to false. */
   prompt?: string;
   /** AI Categorize outputs and bounded response attempts. */
@@ -128,6 +142,7 @@ export interface FolderTaskDraft {
   trigger?: FolderTaskTrigger | null;
   /** Explicit canvas nodes; omitted on legacy drafts. */
   nodes?: string[];
+  /** Folder-path variables expose a folder output; other variables and AI responses expose text. */
   dataNodes?: ({ id: string; type: 'ai-response'; name: string; prompt: string; permissions?: { read: boolean; write: boolean } } | { id: string; type: 'variable'; name: string; variable: 'file-count' | 'folder-name' | 'folder-path' | 'file-name' | 'file-stem' | 'file-extension' | 'file-path' })[];
   logicNodes?: ({ id: string; type: 'for-each-file'; name: string; maxItems: number } | { id: string; type: 'repeat'; name: string; count: number })[];
   conditions?: { id: string; type: 'match' | 'otherwise'; extensions: string[] }[];
@@ -154,6 +169,34 @@ export interface FolderTasksAPI {
     results: FolderTaskPreviewResult[];
     summary: Record<FolderTaskPreviewResult['status'], number>;
   }>;
+  /** Runs a task AI request through the configured Sorlo provider in the main process. */
+  runAI(input: { provider: 'openai' | 'chatgpt' | 'claude' | 'ollama'; modelName?: string; prompt: string }): Promise<{ label: string; text: string; sources: unknown[] }>;
   pickFolder(): Promise<string | null>;
   pickSamples(scope: string): Promise<string[] | null>;
+}
+
+export interface SorloPreferences {
+  layoutMode: 'comfortable-list' | 'compact-list' | 'medium-icons' | 'large-icons' | 'tree';
+  sortKey: 'name' | 'modified' | 'kind' | 'size' | 'recent' | 'least';
+  sortDirection: 'ascending' | 'descending';
+  detailsWidth: number;
+  startPane: 'assistant' | 'details' | 'notes';
+  previewEnabled: boolean;
+  thumbnails: boolean;
+  saveChatHistory: boolean;
+  aiReadEnabled: boolean;
+  aiCreateEnabled: boolean;
+  aiEditEnabled: boolean;
+  aiMoveEnabled: boolean;
+  aiDeleteEnabled: boolean;
+  aiModel: 'openai' | 'chatgpt' | 'claude' | 'ollama';
+  aiModelName: string;
+  aiClaudeModelName: string;
+  aiChatGPTModelName: string;
+  aiOllamaModelName: string;
+  autoSummary: boolean;
+  aiMode: '' | 'anywhere' | 'headings' | 'names';
+  aiRecursive: boolean;
+  aiTypes: string;
+  aiMaxAttempts: number;
 }

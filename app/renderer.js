@@ -2,6 +2,8 @@
   'use strict';
 
   const api = window.filemeadow;
+  const prefs = window.sorloSettings;
+  function savePreferences(patch) { try { prefs.update(patch); } catch { ui.status.textContent = "Settings could not be saved on this device."; } }
   const $ = (id) => document.getElementById(id);
   const paneMode = new URLSearchParams(location.search).get('pane') === '1';
   const paneId = new URLSearchParams(location.search).get('paneId') || 'root';
@@ -33,7 +35,7 @@
   const state = {
     home: '', currentPath: '', separator: '/', entries: [], visible: [],
     history: [], historyIndex: -1, selectedPath: null, selectedPaths: [], selectionAnchorPath: null, activeIndex: -1,
-    sortKey: 'name', sortDir: 1, loading: false, scanCancel: null,
+    sortKey: prefs.get().sortKey, sortDir: prefs.get().sortDirection === 'descending' ? -1 : 1, loading: false, scanCancel: null,
     watchCancel: null, generation: 0, renderFrame: 0, sortTimer: 0,
     watchTimer: 0, total: null, truncated: false, error: '', watchError: '',
     tabs: [], activeTabId: null, nextTabId: 1, pendingScrollTop: 0, dragEntries: [], draggedPrimary: null, dragGhost: null, dragGhostTimer: null, dragPickupComplete: false, lastDragPoint: null, pointerPoint: null, nativeDragShim: null, tabDropIndex: null,
@@ -46,10 +48,23 @@
     contextTabId: null, paneResize: null, layoutDensity: 'comfortable', layoutMode: 'comfortable-list', navigationBasePath: '', navigationDisclosure: null, pendingSelectionPath: null, systemIcons: new Map(), imageThumbnails: new Map(), videoThumbnails: new Map(), clipboardEntries: [], renameEntry: null, newFolderPath: null, renameReturnFocus: null, submenuCloseTimer: null, storageExpanded: true,
     splitOpen: false, secondary: { tabs: [], activeId: null, nextId: 1, entries: [], selectedPaths: [], loading: false, error: '', scanCancel: null }, dockedPanes: [], nextDockPaneId: 1, contextDockTab: null,
     filters: { from: '', to: '', kind: '', content: '' }, searchContents: false, contentMatches: new Map(), contentSearchId: 0, contentSearchTimer: 0,
-    favorites: new Set(), favoriteDetails: new Map(), favoriteDetailsRequest: 0, interactions: {}, notes: {}, treeChildren: new Map(), treeExpanded: new Set(), treeLoading: new Set(), storagePaths: new Set(), previewId: 0, assistantEntry: null
+    favorites: new Set(), favoriteDetails: new Map(), favoriteDetailsRequest: 0, askAllowed: new Set(), askAccessRequest: 0, interactions: {}, notes: {}, treeChildren: new Map(), treeExpanded: new Set(), treeLoading: new Set(), storagePaths: new Set(), previewId: 0, assistantEntry: null
   };
 
   function escapeSafeText(node, value) { node.textContent = value == null ? '' : String(value); }
+  function setAccessIcon(button, unlocked) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('aria-hidden', 'true');
+    const shackle = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    shackle.setAttribute('d', unlocked ? 'M5 7V5a3 3 0 0 1 5.8-1' : 'M5 7V5a3 3 0 0 1 6 0v2');
+    shackle.setAttribute('fill', 'none'); shackle.setAttribute('stroke', 'currentColor'); shackle.setAttribute('stroke-width', '1.7'); shackle.setAttribute('stroke-linecap', 'round');
+    const body = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    body.setAttribute('x', '2.5'); body.setAttribute('y', '7'); body.setAttribute('width', '11'); body.setAttribute('height', '7.5'); body.setAttribute('rx', '1.6');
+    body.setAttribute('fill', 'currentColor');
+    const keyhole = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    keyhole.setAttribute('cx', '8'); keyhole.setAttribute('cy', '10.5'); keyhole.setAttribute('r', '0.8'); keyhole.setAttribute('fill', 'var(--main)');
+    svg.append(shackle, body, keyhole); button.replaceChildren(svg);
+  }
   function basename(path) {
     if (!path) return 'Files';
     const cleaned = path.replace(/[\\/]+$/, '');
@@ -266,14 +281,14 @@
     });
   }
   function applyImageThumbnail(entry, icon) {
-    if (iconOf(entry) !== 'image' || !api?.imageThumbnail) return false;
+    if (!prefs.get().thumbnails || iconOf(entry) !== 'image' || !api?.imageThumbnail) return false;
     const size = state.layoutMode === 'large-icons' ? 128 : state.layoutMode === 'medium-icons' ? 72 : 32;
     const key = `${entry.path}:${size}`;
     let request = state.imageThumbnails.get(key);
     if (!request) { request = api.imageThumbnail(entry.path, size).catch(() => null); state.imageThumbnails.set(key, request); }
     Promise.resolve(request).then(url => {
       if (!url) { applySystemIcon(entry, icon); return; }
-      if (icon.dataset.path !== entry.path || !icon.isConnected) return;
+      if (!prefs.get().thumbnails || icon.dataset.path !== entry.path || !icon.isConnected) return;
       icon.replaceChildren();
       const image = document.createElement('img'); image.src = url; image.alt = ''; image.decoding = 'async'; icon.append(image);
       icon.classList.add('image-thumbnail');
@@ -281,7 +296,7 @@
     return true;
   }
   function applyVideoThumbnail(entry, icon) {
-    if (iconOf(entry) !== 'video' || !api?.videoThumbnail) return false;
+    if (!prefs.get().thumbnails || iconOf(entry) !== 'video' || !api?.videoThumbnail) return false;
     icon.classList.add('video-file');
     const size = state.layoutMode === 'large-icons' ? 160 : state.layoutMode === 'medium-icons' ? 96 : 40;
     const key = `${entry.path}:${size}`;
@@ -289,7 +304,7 @@
     if (!request) { request = api.videoThumbnail(entry.path, size).catch(() => null); state.videoThumbnails.set(key, request); }
     Promise.resolve(request).then(url => {
       if (!url) { applySystemIcon(entry, icon); return; }
-      if (icon.dataset.path !== entry.path || !icon.isConnected) return;
+      if (!prefs.get().thumbnails || icon.dataset.path !== entry.path || !icon.isConnected) return;
       icon.replaceChildren();
       const image = document.createElement('img'); image.src = url; image.alt = ''; image.decoding = 'async'; icon.append(image);
       icon.classList.add('video-thumbnail');
@@ -325,6 +340,7 @@
     document.documentElement.dataset.layout = state.layoutMode === 'tree' ? 'tree' : state.layoutMode.includes('icons') ? 'icons' : 'list';
     document.documentElement.dataset.iconSize = state.layoutMode.replace('-icons', '');
     try { localStorage.setItem('morrow.layoutMode', state.layoutMode); } catch { /* This preference is optional. */ }
+    savePreferences({ layoutMode: state.layoutMode });
     rebuildVisible();
   }
   function layoutMetrics() {
@@ -333,7 +349,7 @@
     const itemWidth = state.layoutMode === 'large-icons' ? 172 : 136;
     return { rowHeight: state.layoutMode === 'large-icons' ? 148 : 122, columns: Math.max(1, Math.floor(ui.viewport.clientWidth / itemWidth)), itemWidth };
   }
-  function setDetailsWidth(width) {
+  function setDetailsWidth(width, remember = true) {
     const maximum = Math.max(240, Math.floor(window.innerWidth * 0.55));
     const next = Math.max(240, Math.min(maximum, Math.round(width)));
     ui.workspace.style.setProperty('--details-width', `${next}px`);
@@ -342,6 +358,7 @@
     ui.paneResizer.setAttribute('aria-valuemin', '240');
     ui.paneResizer.setAttribute('aria-valuemax', String(maximum));
     try { localStorage.setItem('morrow.detailsWidth', String(next)); } catch { /* This preference is optional. */ }
+    if (remember && !paneMode) savePreferences({ detailsWidth: Math.min(1600, next) });
   }
   function setPrimaryPaneWidth(width) {
     const bounds = ui.workspace.getBoundingClientRect();
@@ -361,8 +378,8 @@
   try { state.interactions = JSON.parse(localStorage.getItem('sorlo.interactions') || '{}') || {}; } catch { state.interactions = {}; }
   try { state.notes = JSON.parse(localStorage.getItem('sorlo.notes') || '{}') || {}; } catch { state.notes = {}; }
   try { setLayoutDensity(localStorage.getItem('morrow.layoutDensity')); } catch { setLayoutDensity('comfortable'); }
-  try { setLayoutMode(localStorage.getItem('morrow.layoutMode') || 'comfortable-list'); } catch { setLayoutMode('comfortable-list'); }
-  try { setDetailsWidth(Number(localStorage.getItem('morrow.detailsWidth')) || 336); } catch { setDetailsWidth(336); }
+  setLayoutMode(prefs.get().layoutMode);
+  setDetailsWidth(prefs.get().detailsWidth, false);
   function rememberFolder(path) {
     state.recentFolders = [path, ...state.recentFolders.filter(value => value !== path)].slice(0, 20);
     try { localStorage.setItem('morrow.recentFolders', JSON.stringify(state.recentFolders)); } catch { /* History is optional. */ }
@@ -399,6 +416,17 @@
       ui.status.textContent = favorite ? `Added “${entry.name}” to Sorlo Favorites.` : `Removed “${entry.name}” from Sorlo Favorites.`;
     } catch (error) {
       state.error = errorText(error, 'Sorlo Favorites could not be saved.'); updateStatus();
+    }
+  }
+  async function toggleAskAccess(entry) {
+    if (!entry?.path || !window.askSorlo) return;
+    const allowed = !state.askAllowed.has(entry.path);
+    try {
+      state.askAllowed = new Set(await window.askSorlo.setAccess([entry.path], allowed));
+      window.dispatchEvent(new CustomEvent('sorlo-access-change', { detail: { allowedPaths: [...state.askAllowed] } }));
+      scheduleRender();
+    } catch (error) {
+      state.error = errorText(error, 'Ask Sorlo access could not be updated.'); updateStatus();
     }
   }
   function openNavigation(mode = 'folder', basePath = '', disclosure = null) {
@@ -756,7 +784,9 @@
       icon.dataset.path = entry.path; icon.setAttribute('aria-hidden', 'true'); icon.append(makeIcon(iconOf(entry))); if (!applyImageThumbnail(entry, icon) && !applyVideoThumbnail(entry, icon)) applySystemIcon(entry, icon);
       const label = document.createElement('span'); label.className = 'file-name-text'; label.textContent = entry.name;
       const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = `favorite-toggle${state.favorites.has(entry.path) ? ' active' : ''}`; favorite.dataset.favoritePath = entry.path; favorite.setAttribute('aria-label', `${state.favorites.has(entry.path) ? 'Remove' : 'Add'} ${entry.name} ${state.favorites.has(entry.path) ? 'from' : 'to'} Sorlo Favorites`); favorite.title = favorite.getAttribute('aria-label'); favorite.textContent = state.favorites.has(entry.path) ? '★' : '☆';
-      name.append(icon, label, favorite);
+      const access = document.createElement('button'); access.type = 'button'; access.className = `ask-access-toggle${state.askAllowed.has(entry.path) ? ' active' : ''}`; access.dataset.askAccessPath = entry.path;
+      setAccessIcon(access, state.askAllowed.has(entry.path)); access.setAttribute('aria-label', `${state.askAllowed.has(entry.path) ? 'Block' : 'Allow'} ${entry.name} in Ask Sorlo`); access.title = access.getAttribute('aria-label'); access.setAttribute('aria-pressed', String(state.askAllowed.has(entry.path)));
+      name.append(icon, label, favorite, access);
       const modified = document.createElement('span'); modified.className = 'file-meta'; modified.textContent = formatDate(entry.modified);
       const kind = document.createElement('span'); kind.className = 'file-meta'; kind.textContent = kindOf(entry);
       const size = document.createElement('span'); size.className = 'file-meta file-size'; size.textContent = entry.isDirectory ? '—' : formatSize(entry.size);
@@ -803,13 +833,9 @@
   }
   function showDetails(entry) {
     if (!entry) {
-      ui.details.replaceChildren();
-      const box = document.createElement('div'); box.className = 'detail-placeholder'; box.setAttribute('aria-hidden', 'true'); box.textContent = '◇';
-      const text = document.createElement('p'); text.textContent = 'Select a file to see its details.';
-      ui.details.append(box, text); ui.filePreview.textContent = 'Select one item to preview it inside Sorlo.'; return;
+      state.previewId++; ui.details.replaceChildren(); ui.filePreview.dataset.state = 'empty'; ui.filePreview.textContent = 'Select a file to preview it.'; return;
     }
     ui.details.replaceChildren();
-    const icon = document.createElement('div'); icon.className = `detail-icon ${iconOf(entry)}`; icon.setAttribute('aria-hidden', 'true'); icon.append(makeIcon(iconOf(entry)));
     const title = document.createElement('div'); title.className = 'detail-name'; title.textContent = entry.name;
     const dl = document.createElement('dl'); dl.className = 'detail-grid';
     const fields = [['Type', kindOf(entry)], ['Size', entry.isDirectory ? 'Folder' : formatSize(entry.size)], ['Modified', formatDate(entry.modified)], ['Path', entry.path], ['Link', entry.isSymlink ? 'Yes' : 'No']];
@@ -821,7 +847,7 @@
       const dd = document.createElement('dd'); dd.textContent = value;
       dl.append(dt, dd);
     }
-    ui.details.append(icon, title, dl);
+    ui.details.append(title, dl);
     void renderFilePreview(entry);
   }
   function renderPreviewData(container, preview) {
@@ -900,10 +926,23 @@
     }
   }
   async function renderFilePreview(entry) {
-    const request = ++state.previewId; ui.filePreview.textContent = 'Loading local preview…';
-    try { const preview = await api.previewFile(entry.path); if (request === state.previewId && state.selectedPaths.length === 1 && state.selectedPaths[0] === entry.path) renderPreviewData(ui.filePreview, preview); }
-    catch (error) { if (request === state.previewId) ui.filePreview.textContent = errorText(error, 'Preview unavailable.'); }
+    if (!prefs.get().previewEnabled) { state.previewId++; ui.filePreview.dataset.state = 'empty'; ui.filePreview.textContent = 'File previews are off in Settings.'; return; }
+    const request = ++state.previewId; ui.filePreview.dataset.state = 'loading'; ui.filePreview.textContent = 'Loading preview…';
+    try {
+      const preview = await api.previewFile(entry.path); if (request !== state.previewId) return;
+      ui.filePreview.dataset.state = preview?.type === 'error' ? 'error' : 'ready'; renderPreviewData(ui.filePreview, preview);
+      if (preview?.type === 'error' && ['access-denied', 'missing'].includes(preview.code)) {
+        const controls = document.createElement('div'); controls.className = 'preview-controls';
+        const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Retry preview';
+        retry.addEventListener('click', () => { if (state.assistantEntry?.path === entry.path) void renderFilePreview(entry); });
+        controls.append(retry); ui.filePreview.append(controls);
+      }
+      if (!preview || ['unsupported', 'error'].includes(preview.type)) {
+        const icon = document.createElement('div'); icon.className = `detail-icon ${iconOf(entry)}`; icon.setAttribute('aria-hidden', 'true'); icon.append(makeIcon(iconOf(entry))); ui.filePreview.prepend(icon);
+      }
+    } catch (error) { if (request === state.previewId) { ui.filePreview.dataset.state = 'empty'; ui.filePreview.textContent = errorText(error, 'Preview unavailable.'); } }
   }
+
   function summaryFromPreview(entry, preview) {
     if (preview.type === 'folder') {
       const names = (preview.entries || []).slice(0, 6).map(item => item.name).join(', ');
@@ -922,10 +961,10 @@
     return `${entry.name} is a ${kindOf(entry).toLocaleLowerCase()} item, ${formatSize(entry.size)}, last modified ${formatDate(entry.modified)}. ${preview.reason || 'No content summary is available for this format.'}`;
   }
   async function generateLocalSummary(entry, automatic = false) {
-    if (!entry) return;
+    if (!entry || automatic && !prefs.get().autoSummary) return;
     ui.assistantSummary.textContent = automatic ? 'Creating a local summary…' : 'Refreshing local summary…';
-    try { const preview = await api.previewFile(entry.path); if (state.assistantEntry?.path === entry.path) ui.assistantSummary.textContent = summaryFromPreview(entry, preview); }
-    catch (error) { if (state.assistantEntry?.path === entry.path) ui.assistantSummary.textContent = errorText(error, 'A local summary could not be created.'); }
+    try { const preview = await api.previewFile(entry.path); if (state.assistantEntry?.path === entry.path && (!automatic || prefs.get().autoSummary)) ui.assistantSummary.textContent = summaryFromPreview(entry, preview); }
+    catch (error) { if (state.assistantEntry?.path === entry.path && (!automatic || prefs.get().autoSummary)) ui.assistantSummary.textContent = errorText(error, 'A local summary could not be created.'); }
   }
   function updateAssistantEditor(entries) {
     const entry = entries.length === 1 ? entries[0] : null; state.assistantEntry = entry;
@@ -933,7 +972,8 @@
     ui.assistantNote.value = entry ? state.notes[entry.path] || '' : '';
     if (!entry) { ui.assistantSummary.textContent = entries.length > 1 ? 'Choose one item to create a summary.' : 'Select one item to create a summary.'; return; }
     if (state.notes[entry.path]) ui.assistantSummary.textContent = 'A personal note is saved for this item. You can still generate a separate local summary.';
-    else void generateLocalSummary(entry, true);
+    else if (prefs.get().autoSummary) void generateLocalSummary(entry, true);
+    else ui.assistantSummary.textContent = 'Choose Generate local summary to create one.';
   }
   function showAssistantSelection(entries) {
     ui.selectionLabel.textContent = `SELECTED FILE${entries.length === 1 ? '' : 'S'} · ${entries.length}`;
@@ -963,6 +1003,7 @@
     showAssistantSelection(selected);
     updateAssistantEditor(selected);
     if (selected.length <= 1) { showDetails(selected[0] || null); return; }
+    state.previewId++; ui.filePreview.dataset.state = 'empty'; ui.filePreview.textContent = 'Select one item to preview it.';
     ui.details.replaceChildren();
     const title = document.createElement('div'); title.className = 'multi-selection-title'; title.textContent = `${selected.length} items selected`;
     const size = selected.reduce((total, entry) => total + (Number(entry.size) || 0), 0);
@@ -970,7 +1011,7 @@
     ui.details.append(title, detail);
   }
   function showPane(pane) {
-    const tabs = [[ui.assistantTab, 'assistant'], [$('assistant-notes-tab'), 'notes'], [ui.fileDetailsTab, 'details']];
+    const tabs = [[ui.assistantTab, 'assistant'], [ui.fileDetailsTab, 'details'], [$('assistant-notes-tab'), 'notes']];
     $('ask-chat').hidden = pane !== 'assistant';
     ui.assistantView.classList.toggle('hidden', pane !== 'notes');
     ui.assistantFooter.classList.toggle('hidden', pane !== 'notes');
@@ -1848,6 +1889,8 @@
   document.addEventListener('focusout', hideTooltip);
   ui.viewport.addEventListener('scroll', () => { closeContextMenu(); scheduleRender(); }, { passive: true });
   ui.rows.addEventListener('click', (event) => {
+    const access = event.target.closest('.ask-access-toggle');
+    if (access) { event.preventDefault(); event.stopPropagation(); void toggleAskAccess(state.visible.find(entry => entry.path === access.dataset.askAccessPath)); return; }
     const favorite = event.target.closest('.favorite-toggle');
     if (favorite) { event.preventDefault(); event.stopPropagation(); void toggleFavorite(state.visible.find(entry => entry.path === favorite.dataset.favoritePath)); return; }
     const treeToggle = event.target.closest('.tree-toggle');
@@ -1863,7 +1906,7 @@
     updateSelectionDetails(); saveActiveTab(); scheduleRender();
   });
   ui.rows.addEventListener('dblclick', (event) => {
-    if (event.target.closest('.favorite-toggle, .tree-toggle')) return;
+    if (event.target.closest('.favorite-toggle, .ask-access-toggle, .tree-toggle')) return;
     if (Date.now() < state.suppressDblClickUntil) return;
     const row = event.target.closest('.file-row');
     if (row) activate(state.visible.find(entry => entry.path === row.dataset.path));
@@ -1882,7 +1925,7 @@
     event.preventDefault(); openFolderMenu(event.clientX, event.clientY);
   });
   ui.rows.addEventListener('pointerdown', (event) => {
-    if (event.target.closest('.favorite-toggle, .tree-toggle')) return;
+    if (event.target.closest('.favorite-toggle, .ask-access-toggle, .tree-toggle')) return;
     const row = event.target.closest('.file-row');
     const entry = row ? state.entries.find(item => item.path === row.dataset.path) : null;
     if (event.button !== 0 || !row || !entry || entry.error) return;
@@ -2209,6 +2252,11 @@
   function setSort(key) {
     state.sortDir = state.sortKey === key ? -state.sortDir : 1;
     state.sortKey = key;
+    savePreferences({ sortKey: key, sortDirection: state.sortDir === 1 ? 'ascending' : 'descending' });
+    syncSortIndicators(); scheduleSort(true);
+  }
+  function syncSortIndicators() {
+    const key = state.sortKey;
     document.querySelectorAll('[data-sort]').forEach((other) => {
       const active = other.dataset.sort === key;
       other.querySelector('.sort-mark').textContent = active ? (state.sortDir === 1 ? '↑' : '↓') : '';
@@ -2216,11 +2264,9 @@
       other.setAttribute('aria-label', `Sort by ${other.dataset.sort}`);
     });
     document.querySelector(`[data-sort="${key}"]`)?.setAttribute('aria-label', `Sort by ${key}, ${state.sortDir === 1 ? 'ascending' : 'descending'}`);
-    scheduleSort(true);
   }
   document.querySelectorAll('[data-sort]').forEach((button) => button.addEventListener('click', () => setSort(button.dataset.sort)));
-  document.querySelector('[data-sort="name"]').setAttribute('aria-pressed', 'true');
-  document.querySelector('[data-sort="name"]').querySelector('.sort-mark').textContent = '↑';
+  syncSortIndicators();
   ui.newFolder.addEventListener('click', openNewFolder);
   ui.commandCopy.addEventListener('click', () => copyEntries(availableEntries().filter(entry => state.selectedPaths.includes(entry.path))));
   ui.commandPaste.addEventListener('click', () => { void pasteIntoCurrentFolder(); });
@@ -2417,7 +2463,29 @@
   if (window.innerWidth <= 800) { ui.workspace.classList.add('details-hidden'); ui.commandDetails.setAttribute('aria-expanded', 'false'); }
   syncAssistantRail();
 
+  let previousPreferences = prefs.get();
+  showPane(previousPreferences.startPane);
+  window.addEventListener('sorlo-settings-change', event => {
+    const value = event.detail, previous = previousPreferences; previousPreferences = value;
+    if (state.layoutMode !== value.layoutMode) setLayoutMode(value.layoutMode);
+    if (value.detailsWidth !== previous.detailsWidth) setDetailsWidth(value.detailsWidth, false);
+    if (value.sortKey !== state.sortKey || (value.sortDirection === 'descending' ? -1 : 1) !== state.sortDir) {
+      state.sortKey = value.sortKey; state.sortDir = value.sortDirection === 'descending' ? -1 : 1; syncSortIndicators(); scheduleSort(true);
+    }
+    if (value.thumbnails !== previous.thumbnails) scheduleRender();
+    if (value.previewEnabled !== previous.previewEnabled) {
+      const selected = state.assistantEntry; if (selected) void renderFilePreview(selected);
+    }
+    if (value.autoSummary !== previous.autoSummary) updateAssistantEditor(state.assistantEntry ? [state.assistantEntry] : []);
+  });
   if (!api) { state.error = 'Desktop file access is unavailable.'; updateStatus(); updateEmpty(); return; }
+  if (window.askSorlo) {
+    const request = ++state.askAccessRequest;
+    void window.askSorlo.accessList().then(paths => {
+      if (request !== state.askAccessRequest) return;
+      state.askAllowed = new Set(paths); scheduleRender();
+    }).catch(error => { state.error = errorText(error, 'Ask Sorlo access settings could not be loaded.'); updateStatus(); });
+  }
   if (!paneMode && window.askSorlo) {
     chat = window.mountAskSorlo({
       folder: () => (state.sharedSelectionFrame && state.sharedSearchFolder) || state.currentPath,
@@ -2425,6 +2493,11 @@
         const frame = ui.primaryBrowser.hidden && ui.workspace.querySelector('.pane-frame');
         if (frame) frame.contentWindow.postMessage({ type: 'morrow-ask-reveal', file }, '*');
         else revealChatSource(file);
+      },
+      openFolder: async folder => {
+        const result = await api.openPath(folder);
+        if (!result?.directory) throw new Error(result?.error || 'This folder is no longer available.');
+        navigate(result.path || folder);
       }
     });
   }

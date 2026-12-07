@@ -47,15 +47,17 @@ function defaultEdges(draft) {
   const nodes = new Set(draft.nodes || ['trigger', 'route', 'skip', ...draft.rules.flatMap(rule => ['destination:' + rule.id, 'action:' + rule.id])]);
   const edges = [];
   const add = (from, to) => { if (nodes.has(from) && nodes.has(to)) edges.push({ from, to }); };
-  add('trigger', 'route');
+  const routed = nodes.has('route');
+  if (routed) add('trigger', 'route');
   for (const rule of draft.rules) {
-    if (nodes.has('destination:' + rule.id)) { add('route', 'destination:' + rule.id); add('destination:' + rule.id, 'action:' + rule.id); }
-    else add('route', 'action:' + rule.id);
+    const source = routed ? 'route' : 'trigger';
+    if (nodes.has('destination:' + rule.id)) { add(source, 'destination:' + rule.id); add('destination:' + rule.id, 'action:' + rule.id); }
+    else add(source, 'action:' + rule.id);
   }
   const fallback = draft.edges?.find(edge => edge.from === 'route' && edge.branch === 'otherwise');
-  if (draft.conditions ? draft.edges?.some(edge => edge.from === 'route' && edge.to === 'skip') : !fallback || fallback.to === 'skip') add('route', 'skip'); return edges;
+  if (routed && (draft.conditions ? draft.edges?.some(edge => edge.from === 'route' && edge.to === 'skip') : !fallback || fallback.to === 'skip')) add('route', 'skip'); return edges;
 }
-function validateEdges(edges, nodes, rules, conditions, logicNodes, trigger) {
+function validateEdges(edges, nodes, rules, conditions, logicNodes, trigger, dataNodes) {
   if (!nodes || !Array.isArray(edges) || edges.length > 200) throw new Error('Invalid task connections.');
   const seen = new Set(), adjacency = new Map(nodes.map(id => [id, []]));
   const result = edges.map(edge => {
@@ -63,7 +65,8 @@ function validateEdges(edges, nodes, rules, conditions, logicNodes, trigger) {
     keys(edge, ['from', 'to', 'branch', 'conditionId', 'port', 'input']);
     if (edge.input !== undefined && edge.input !== 'destination') throw new Error('Choose a valid node input.');
     const { from, to } = edge;
-    if (!adjacency.has(from) || !adjacency.has(to) || from === to || to === 'trigger' || from === 'skip' || from.startsWith('data:') || to.startsWith('data:')) throw new Error('Connections must join valid output and input nodes in the same flow.');
+    if (!adjacency.has(from) || !adjacency.has(to) || from === to || to === 'trigger' || from === 'skip' || (from.startsWith('data:') && !dataNodes?.some(node => 'data:' + node.id === from && portTypes.dataOutputType(node) === 'folder')) || to.startsWith('data:')) throw new Error('Connections must join valid output and input nodes in the same flow.');
+    if (rules.some(rule => rule.action === 'delete' && from === 'action:' + rule.id)) throw new Error('Delete is a terminal action and has no output.');
     const loop = logicNodes?.find(node => 'logic:' + node.id === from);
     const outputs = from === 'trigger' ? portTypes.eventOutputs(trigger) : portTypes.actionOutputs({ rules }, from);
     const categorize = rules.some(rule => rule.action === 'ai-categorize' && from === 'action:' + rule.id);
@@ -97,7 +100,7 @@ function validateEdges(edges, nodes, rules, conditions, logicNodes, trigger) {
     destinations.add(edge.to);
     if (rules.find(rule => 'action:' + rule.id === edge.to)?.destination) throw new Error('Choose a folder connection or a literal destination, not both.');
   }
-  const typeIssue = portTypes.graphIssue({ rules, logicNodes, trigger }, result);
+  const typeIssue = portTypes.graphIssue({ rules, logicNodes, trigger, dataNodes }, result);
   if (typeIssue) throw new Error(typeIssue);
   return result;
 }
@@ -147,7 +150,7 @@ function validateDraft(input) {
     keys(rule, ['id', 'extensions', 'action', 'destination', 'prefix', 'filenameInput', ...(['ai-action', 'ai-categorize'].includes(rule.action) ? ['prompt', 'permissions'] : []), ...(rule.action === 'ai-categorize' ? ['categories', 'maxAttempts'] : [])]);
     if (!identifier(rule.id) || seen.has(rule.id)) throw new Error('Rules need unique IDs.');
     seen.add(rule.id);
-    if (!['copy', 'move', 'rename', 'ai-action', 'ai-categorize'].includes(rule.action)) throw new Error('Unsupported task action.');
+    if (!['copy', 'move', 'rename', 'unzip', 'delete', 'ai-action', 'ai-categorize'].includes(rule.action)) throw new Error('Unsupported task action.');
     if (!Array.isArray(rule.extensions) || !rule.extensions.length || rule.extensions.length > 30 || rule.extensions.some(ext => typeof ext !== 'string' || !/^(?:\*|\.?[a-zA-Z0-9_-]{1,24})$/.test(ext))) throw new Error('Use extensions such as pdf, jpg, or *.');
     if (typeof rule.prefix !== 'string' || rule.prefix.length > 100 || /[<>:"/\\|?*\x00-\x1f]/.test(rule.prefix)) throw new Error('Use a filename prefix without path separators or reserved characters.');
     if (typeof rule.destination !== 'string') throw new Error('Invalid rule destination.');
@@ -188,7 +191,7 @@ function validateDraft(input) {
     });
     if (conditions.filter(condition => condition.type === 'otherwise').length > 1) throw new Error('A condition node can have only one Otherwise row.');
   }
-  const edges = input.edges === undefined ? undefined : validateEdges(input.edges, nodes, rules, conditions, logicNodes, input.trigger);
+  const edges = input.edges === undefined ? undefined : validateEdges(input.edges, nodes, rules, conditions, logicNodes, input.trigger, dataNodes);
   return { ...(logicNodes ? { logicNodes } : {}), ...(dataNodes ? { dataNodes } : {}), ...(conditions ? { conditions } : {}), ...(edges ? { edges } : {}), ...(nodes ? { nodes } : {}), schemaVersion: 1, ...(input.id ? { id: input.id } : {}), ...(input.revision ? { revision: input.revision } : {}), ...(input.updatedAt ? { updatedAt: input.updatedAt } : {}), name: input.name.trim(), scope: location(input.scope), trigger: input.trigger === null && nodes ? null : validateTrigger(input.trigger), rules, mode: 'shadow', state: 'paused' };
 }
 module.exports = { validateDraft, location, portableName, identifier, validateTrigger, defaultEdges };

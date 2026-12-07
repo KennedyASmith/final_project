@@ -103,3 +103,59 @@ test('Copy output previews cannot treat copied files as existing source files', 
   await assert.rejects(previewTask(copyDraft(), [], { reader }), /Original\/copied file resolution is not connected/);
   assert.equal(calls, 0);
 });
+
+test('After loop passes the original folder type to Delete and subsequent folder loops', () => {
+  const value = draft([
+    { from: 'trigger', to: 'logic:files', port: 'folder' },
+    { from: 'logic:files', to: 'action:rename', port: 'body' },
+    { from: 'logic:files', to: 'action:delete', port: 'done' }
+  ]);
+  value.nodes.push('action:delete');
+  value.rules.push({ id: 'delete', action: 'delete', extensions: ['*'], destination: '', prefix: '' });
+  assert.deepEqual(validateDraft(validateDraft(value)).edges, value.edges);
+  assert.deepEqual(ports.outputTypes(value, 'logic:files', 'done'), ['folder']);
+  value.edges[2].to = 'logic:repeat';
+  value.edges.push({ from: 'logic:repeat', to: 'action:delete', port: 'done' });
+  assert.doesNotThrow(() => validateDraft(value));
+  assert.deepEqual(ports.outputTypes(value, 'logic:repeat', 'done'), ['folder']);
+  value.nodes.push('logic:next');
+  value.logicNodes.push({ id: 'next', type: 'for-each-file', name: 'Next folder loop', maxItems: 100 });
+  value.edges[3].to = 'logic:next';
+  assert.doesNotThrow(() => validateDraft(value));
+  assert.deepEqual(ports.outputTypes(value, 'logic:next', 'done'), ['folder']);
+  value.edges[3] = { from: 'logic:repeat', to: 'action:rename', port: 'done' };
+  assert.throws(() => validateDraft(value), /accepts file/);
+});
+
+test('Folder path variables connect to folder consumers and Move destinations', () => {
+  const value = moveDraft();
+  value.dataNodes = [{ id: 'folder', type: 'variable', name: 'Folder path', variable: 'folder-path' }];
+  value.nodes.push('data:folder', 'action:delete');
+  value.rules.push({ id: 'delete', action: 'delete', extensions: ['*'], destination: '', prefix: '' });
+  value.edges = [
+    { from: 'trigger', to: 'action:move', port: 'file' },
+    { from: 'data:folder', to: 'action:move', input: 'destination' },
+    { from: 'data:folder', to: 'logic:files' },
+    { from: 'data:folder', to: 'action:delete' },
+    { from: 'data:folder', to: 'action:ai' }
+  ];
+  assert.deepEqual(ports.outputTypes(value, 'data:folder'), ['folder']);
+  assert.deepEqual(validateDraft(validateDraft(value)).edges, value.edges);
+  assert.deepEqual(ports.outputTypes(value, 'action:ai'), ['folder']);
+  assert.match(ports.connectionIssue(value, { from: 'data:folder', to: 'action:rename' }), /accepts file/);
+  assert.match(ports.connectionIssue(value, { from: 'data:folder', to: 'action:move' }), /accepts file/);
+  const text = { ...value, dataNodes: [{ ...value.dataNodes[0], variable: 'folder-name' }] };
+  assert.deepEqual(ports.outputTypes(text, 'data:folder'), ['text']);
+  assert.throws(() => validateDraft(text), /valid output and input nodes/);
+  const generated = { ...value, dataNodes: [{ id: 'folder', type: 'ai-response', name: 'AI text', prompt: 'folder path' }] };
+  assert.throws(() => validateDraft(generated), /valid output and input nodes/);
+});
+
+test('Folder variable draft edges do not perform implicit filesystem resolution', async () => {
+  const value = draft();
+  value.dataNodes = [{ id: 'folder', type: 'variable', name: 'Folder path', variable: 'folder-path' }];
+  value.nodes.push('data:folder'); value.edges = [{ from: 'data:folder', to: 'logic:files' }];
+  let calls = 0;
+  await assert.rejects(previewTask(value, [], { reader: new Proxy({}, { get() { calls++; throw new Error('Unexpected read'); } }) }), /Folder variable resolution is not connected/);
+  assert.equal(calls, 0);
+});

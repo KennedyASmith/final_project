@@ -9,11 +9,25 @@ if (process.isMainFrame) contextBridge.exposeInMainWorld('folderTasks', {
   list: () => ipcRenderer.invoke('tasks:list'),
   save: draft => ipcRenderer.invoke('tasks:save', draft),
   preview: (draft, samples) => ipcRenderer.invoke('tasks:preview', draft, samples),
+  runAI: input => ipcRenderer.invoke('ask:task-model', input),
   pickFolder: () => ipcRenderer.invoke('tasks:pick-folder'),
   pickSamples: scope => ipcRenderer.invoke('tasks:pick-samples', scope)
 });
 
 if (process.isMainFrame) contextBridge.exposeInMainWorld('askSorlo', {
+  openLink: url => ipcRenderer.invoke('ask:open-link', url),
+  accessList: () => ipcRenderer.invoke('ask:access-list'),
+  setAccess: (paths, allowed) => ipcRenderer.invoke('ask:access-set', paths, allowed),
+  signIn: () => ipcRenderer.invoke('ask:sign-in'),
+  cancelSignIn: () => ipcRenderer.invoke('ask:cancel-sign-in'),
+  signOut: () => ipcRenderer.invoke('ask:sign-out'),
+  models: provider => ipcRenderer.invoke('ask:models', provider),
+  accountPage: provider => ipcRenderer.invoke('ask:account-page', provider),
+  settings: () => ipcRenderer.invoke('ask:settings'),
+  configure: input => ipcRenderer.invoke('ask:configure', input),
+  send: (request, token) => ipcRenderer.invoke('ask:send', request, token),
+  toolDecision: (request, decision) => ipcRenderer.invoke('ask:tool-decision', request, decision),
+  undoChange: change => ipcRenderer.invoke('ask:undo-change', change),
   session: (conversation, previous) => ipcRenderer.invoke('ask:session', conversation, previous),
   run: input => ipcRenderer.invoke('ask:run', input),
   stop: request => ipcRenderer.invoke('ask:stop', request),
@@ -22,6 +36,16 @@ if (process.isMainFrame) contextBridge.exposeInMainWorld('askSorlo', {
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on('ask:progress', handler);
     return () => ipcRenderer.removeListener('ask:progress', handler);
+  },
+  onToolRequest: callback => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('ask:tool-request', handler);
+    return () => ipcRenderer.removeListener('ask:tool-request', handler);
+  },
+  onToolComplete: callback => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('ask:tool-complete', handler);
+    return () => ipcRenderer.removeListener('ask:tool-complete', handler);
   }
 });
 

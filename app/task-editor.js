@@ -86,7 +86,7 @@
   zoomTools.append(zoomOut, zoomLabel, zoomIn, fitButton, layoutButton);
   toolbar.append(viewGroup, addRule, zoomTools);
   const viewport = make('div', '', 'task-canvas-viewport'); viewport.tabIndex = 0;
-  viewport.setAttribute('aria-label', 'Task graph. Pinch the trackpad to zoom. Drag empty grid space or use the middle mouse button to pan. With the grid focused, use arrow keys to pan and Home to fit. Select nodes to edit; use Alt and arrow keys to move a focused node.');
+  viewport.setAttribute('aria-label', 'Task graph. Scroll to pan in any direction; pinch the trackpad to zoom. Drag empty grid space or use the middle mouse button to pan. With the grid focused, use arrow keys to pan and Home to fit. Select nodes to edit; use Alt and arrow keys to move a focused node.');
   const stage = make('div', '', 'task-graph-stage');
   const world = make('div', '', 'task-graph-world');
   const wires = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -280,7 +280,7 @@
     }
   }
   function branchLabel(rule) { return rule.extensions.includes('*') ? 'Any file' : rule.extensions.map(ext => '.' + ext.toUpperCase()).join(' / ') || 'Set extensions'; }
-  function actionLabel(rule) { return rule.action === 'ai-categorize' ? 'AI Conditions' : rule.action === 'ai-action' ? 'AI Action' : rule.action === 'rename' ? 'Rename file' : rule.action === 'move' ? 'Move file' : 'Copy file'; }
+  function actionLabel(rule) { return rule.action === 'delete' ? 'Delete' : rule.action === 'unzip' ? 'Unzip' : rule.action === 'ai-categorize' ? 'AI Conditions' : rule.action === 'ai-action' ? 'AI Action' : rule.action === 'rename' ? 'Rename file' : rule.action === 'move' ? 'Move file' : 'Copy file'; }
   function selectNode(id, focus = false) {
     if (busy) return;
     selectedNode = id; if (!id) selectedConditionId = null;
@@ -363,7 +363,7 @@
       if (anchor) openBranchPicker(nodeDescription('route'), anchor, condition.id);
     }, 'task-choose-condition-action'));
   }
-  function filenameBinding(nodeId, previous) { return { nodeId, output: 'text', preserveExtension: true, harness: previous?.harness || 'clean-name', maxAttempts: previous?.maxAttempts ?? window.sorloTextHarness.defaultMaxAttempts }; }
+  function filenameBinding(nodeId, previous) { return { nodeId, output: 'text', preserveExtension: true, harness: previous?.harness || 'clean-name', maxAttempts: previous?.maxAttempts ?? window.sorloSettings.get().aiMaxAttempts }; }
   function dataBindings(value) {
     return value.rules.filter(rule => rule.action === 'rename' && rule.filenameInput?.nodeId && value.nodes?.includes('data:' + rule.filenameInput.nodeId) && value.nodes.includes('action:' + rule.id))
       .map(rule => ({ from: 'data:' + rule.filenameInput.nodeId, to: 'action:' + rule.id }));
@@ -393,6 +393,7 @@
     selectedNode = 'data:' + data.id; closeBranchPicker(false); edited(); renderGraph(); renderInspector(); fit();
     document.getElementById('task-ai-prompt')?.focus(); return data.id;
   }
+  function folderVariable(id, value = draft) { return value.dataNodes?.some(node => 'data:' + node.id === id && portTypes.dataOutputType(node) === 'folder'); }
   function variableDefinition(key) { return variableCatalog.find(item => item.key === key); }
   function insertVariable(key) {
     if (busy) return;
@@ -418,29 +419,39 @@
     const repeat = logic.type === 'repeat';
     const limit = field(repeat ? 'Repeat count' : 'Maximum files', repeat ? logic.count : logic.maxItems, 'task-loop-limit', value => { if (repeat) logic.count = Number(value); else logic.maxItems = Number(value); });
     limit.input.type = 'number'; limit.input.min = '1'; limit.input.max = repeat ? '1000' : '10000'; limit.input.step = '1';
-    inspectorContent.append(name.wrapper, limit.wrapper, make('p', repeat ? 'Each repetition connects to the loop body. After loop connects to the next step once all repetitions finish.' : 'Each file connects to the body for direct files in the task folder. After loop connects to the next step after the folder items finish.', 'task-help'), make('p', 'Loop execution is not connected yet. These settings and connections save as a draft.', 'task-help'));
+    inspectorContent.append(name.wrapper, limit.wrapper, make('p', repeat ? 'Each repetition passes the input to the loop body. After loop passes the original input to the next step once all repetitions finish.' : 'Each file passes a direct file from the input folder to the body. After loop passes the original input folder to the next step once all files finish, including when the folder is empty.', 'task-help'), make('p', 'Loop execution is not connected yet. These settings and connections save as a draft.', 'task-help'));
   }
   function renderVariableInspector(data) {
     const name = field('Variable name', data.name, 'task-data-name', value => { data.name = value; }); name.input.maxLength = 80;
     const label = make('label', '', 'task-field'); const select = make('select'); select.id = 'task-variable-type';
     for (const definition of variableCatalog) { const option = make('option', definition.label); option.value = definition.key; select.append(option); }
     select.value = data.variable;
-    select.addEventListener('change', () => { const old = variableDefinition(data.variable); data.variable = select.value; if (data.name === old.label) data.name = variableDefinition(data.variable).label; edited(); renderGraph(); renderInspector(); document.getElementById('task-variable-type').focus(); });
+    select.addEventListener('change', () => { const old = variableDefinition(data.variable); data.variable = select.value; if (data.variable !== 'folder-path' && draft.edges?.some(edge => edge.from === 'data:' + data.id)) { draft.edges = draft.edges.filter(edge => edge.from !== 'data:' + data.id); status('Folder connections removed because this variable now outputs text.'); } if (data.name === old.label) data.name = variableDefinition(data.variable).label; edited(); renderGraph(); renderInspector(); document.getElementById('task-variable-type').focus(); });
     label.append(make('span', 'Value source'), select);
     const definition = variableDefinition(data.variable);
-    inspectorContent.append(name.wrapper, label, make('p', definition.description, 'task-help'), make('p', 'Output: ' + (data.variable === 'file-count' ? 'number (converted to text for filename inputs)' : 'text') + '. Values resolve when the flow runs; variable resolution is not connected to previews yet.', 'task-help'));
+    inspectorContent.append(name.wrapper, label, make('p', definition.description, 'task-help'), make('p', 'Output: ' + (data.variable === 'folder-path' ? 'folder (the task folder)' : data.variable === 'file-count' ? 'number (converted to text for filename inputs)' : 'text') + '. Values resolve when the flow runs; variable resolution is not connected to previews yet.', 'task-help'));
     renderDataUses(data);
   }
   function renderDataUses(data) {
     const uses = make('details', '', 'task-data-uses task-inspector-section');
     const bindings = draft.rules.filter(rule => rule.action === 'rename' && draft.nodes.includes('action:' + rule.id));
-    const connected = bindings.filter(rule => rule.filenameInput?.nodeId === data.id).length;
+    const folderEdges = draft.edges?.filter(edge => edge.from === 'data:' + data.id) || [];
+    const connected = bindings.filter(rule => rule.filenameInput?.nodeId === data.id).length + folderEdges.length;
     uses.append(make('summary', 'Connections' + (connected ? ' · ' + connected : '')));
     for (const rule of bindings) {
       const linked = rule.filenameInput?.nodeId === data.id;
       const choose = button('Rename ' + (draft.rules.indexOf(rule) + 1) + (linked ? ' · Connected' : ' · Connect'), () => bindFilename(rule, data.id), 'task-text-action'); choose.disabled = linked; uses.append(choose);
     }
-    uses.append(button('+ Add Rename action', () => insertNode('rename', 'data:' + data.id), 'task-secondary-action')); inspectorContent.append(uses);
+    if (portTypes.dataOutputType(data) === 'folder') {
+      for (const edge of folderEdges) uses.append(button((nodeDescription(edge.to)?.title || edge.to) + (edge.input === 'destination' ? ' · Destination folder' : ' · Folder input'), () => selectNode(edge.to), 'task-text-action'));
+      uses.append(button('Connect folder output…', event => openBranchPicker(nodeDescription('data:' + data.id), event.currentTarget), 'task-secondary-action'));
+    }
+    uses.append(button('+ Add Rename action', () => {
+      if (portTypes.dataOutputType(data) !== 'folder') return insertNode('rename', 'data:' + data.id);
+      insertNode('rename');
+      const rule = draft.rules.find(rule => selectedNode === 'action:' + rule.id);
+      if (rule) bindFilename(rule, data.id);
+    }, 'task-secondary-action')); inspectorContent.append(uses);
   }
   function bindFilename(rule, nodeId) {
     if (busy || rule.action !== 'rename' || !draft.dataNodes?.some(node => node.id === nodeId)) return;
@@ -541,7 +552,7 @@
   function renderAIActionSettings(container, rule) {
     const label = make('label', '', 'task-field'); const prompt = make('textarea'); prompt.id = 'task-ai-action-prompt'; prompt.rows = 5; prompt.maxLength = 4000; prompt.value = rule.prompt || '';
     prompt.placeholder = 'Describe what this AI action should do with the files in this folder…';
-    prompt.addEventListener('input', () => { rule.prompt = prompt.value; edited(); }); label.append(make('span', 'Action instructions'), prompt); container.append(label);
+    prompt.addEventListener('input', () => { rule.prompt = prompt.value; edited(); renderGraph(); }); label.append(make('span', 'Action instructions'), prompt); container.append(label);
     renderAIPermissions(container, rule);
   }
   function renderDataInspector(data) {
@@ -560,18 +571,18 @@
     const height = Math.max(320, rows * 155 + 100, routeHeight + 100);
     const center = height / 2;
     let nodes = [
-      { id: 'trigger', type: 'trigger', title: value.trigger ? triggerTitle(value.trigger) : 'Starting event', text: value.trigger ? triggerDetail(value.trigger, value.scope) : '', x: 28, y: center - 52, width: 220, eventOutputs: portTypes.eventOutputs(value.trigger), height: ['file-added', 'file-changed'].includes(value.trigger?.type) ? 124 : 110 },
-      { id: 'route', type: 'route', title: 'Conditions', text: 'First matching condition wins', x: 254, y: center - routeHeight / 2, width: 240, height: routeHeight, conditions: value.conditions || [] }
+      { id: 'trigger', type: 'trigger', title: value.trigger ? triggerTitle(value.trigger) : 'Starting event', text: value.trigger ? triggerDetail(value.trigger, value.scope) : '', x: 28, y: center - 52, width: 220, eventOutputs: portTypes.eventOutputs(value.trigger), height: ['file-added', 'file-changed'].includes(value.trigger?.type) ? 124 : 110 }
     ];
+    if (!value.nodes || value.nodes.includes('route')) nodes.push({ id: 'route', type: 'route', title: 'Conditions', text: 'First matching condition wins', x: 254, y: center - routeHeight / 2, width: 240, height: routeHeight, conditions: value.conditions || [] });
     value.rules.forEach((rule, index) => {
       const y = center - ((rows - 1) * 155) / 2 + index * 155 - 50;
       nodes.push(
         { id: 'destination:' + rule.id, type: rule.action === 'rename' ? 'rename' : 'destination', title: rule.action === 'rename' ? 'Choose filename' : 'Choose destination', text: rule.action === 'rename' ? (rule.prefix ? rule.prefix + 'original name' : 'Keep original name') : basename(rule.destination), x: 564, y, width: 188, rule },
-        { id: 'action:' + rule.id, type: 'action', title: actionLabel(rule), icon: ['ai-action', 'ai-categorize'].includes(rule.action) ? 'aiResponse' : undefined, text: rule.filenameInput ? (value.dataNodes?.find(node => node.id === rule.filenameInput.nodeId)?.name || 'Choose filename data') : 'And then…', x: 828, y, width: rule.action === 'ai-categorize' ? 260 : ['copy', 'move', 'ai-action'].includes(rule.action) ? 220 : 176, height: rule.action === 'ai-categorize' ? 92 + (rule.categories?.length || 0) * 32 : rule.action === 'copy' ? 124 : 110, actionOutputs: portTypes.actionOutputs(value, 'action:' + rule.id), rule }
+        { id: 'action:' + rule.id, type: 'action', title: actionLabel(rule), terminal: rule.action === 'delete', icon: rule.action === 'delete' ? 'trash' : ['ai-action', 'ai-categorize'].includes(rule.action) ? 'aiResponse' : undefined, text: rule.action === 'delete' ? 'Move item to Trash' : rule.action === 'unzip' ? 'Output: Extracted folder' : rule.action === 'ai-action' ? (rule.prompt || '').trim().replace(/\s+/g, ' ') || 'Add action instructions' : rule.filenameInput ? (value.dataNodes?.find(node => node.id === rule.filenameInput.nodeId)?.name || 'Choose filename data') : 'And then…', x: 828, y, width: rule.action === 'ai-categorize' ? 260 : ['copy', 'move', 'unzip', 'delete', 'ai-action'].includes(rule.action) ? 220 : 176, height: rule.action === 'ai-categorize' ? 92 + (rule.categories?.length || 0) * 32 : ['copy', 'ai-action'].includes(rule.action) ? 124 : 110, actionOutputs: portTypes.actionOutputs(value, 'action:' + rule.id), rule }
       );
     });
     nodes.push({ id: 'skip', type: 'skip', title: 'Keep in place', text: 'No matching branch', x: 564, y: center + ((rows - 1) * 155) / 2 - 50, width: 188 });
-    for (const [index, data] of (value.dataNodes || []).entries()) nodes.push({ id: 'data:' + data.id, type: 'data', icon: data.type === 'variable' ? variableDefinition(data.variable).icon : 'aiResponse', title: data.name, text: data.type === 'variable' ? variableDefinition(data.variable).short : data.prompt.trim() ? data.prompt.trim().replace(/\s+/g, ' ').slice(0, 90) : 'Write a prompt', x: 28, y: 40 + index * 155, width: 220, data });
+    for (const [index, data] of (value.dataNodes || []).entries()) nodes.push({ id: 'data:' + data.id, type: 'data', icon: data.type === 'variable' ? variableDefinition(data.variable).icon : 'aiResponse', title: data.name, text: data.type === 'variable' ? (data.variable === 'folder-path' ? 'Output: Folder · Task folder' : variableDefinition(data.variable).short) : data.prompt.trim() ? data.prompt.trim().replace(/\s+/g, ' ').slice(0, 90) : 'Write a prompt', x: 28, y: 40 + index * 155, width: 220, data });
     for (const logic of value.logicNodes || []) nodes.push({ id: 'logic:' + logic.id, type: 'logic', title: logic.name, text: logic.type === 'repeat' ? logic.count + ' repetitions' : 'Up to ' + logic.maxItems + ' files', x: 328, y: 80, width: 220, height: 124, logic });
     for (const node of nodes) { node.height ||= 110; node.accepts = portTypes.inputTypes(value, node.id); }
     if (value.nodes) nodes = nodes.filter(node => value.nodes.includes(node.id));
@@ -607,7 +618,8 @@
         const position = flow.positions?.get(node.id); if (position) Object.assign(node, position);
         graphNodes.push({ ...node, localId: node.id, id: prefix + node.id, flowKey: flow.key, active, offsetY, y: node.y + offsetY });
       }
-      const extent = Math.max(built.height, ...built.nodes.map(node => (flow.positions?.get(node.id)?.y ?? node.y) + node.height + 35));
+      // Flow labels guide initial placement; moving a node never shifts other flows.
+      const extent = built.height;
       flowLanes[flowLanes.length - 1].height = extent + 85;
       worldHeight += extent + 85;
     }
@@ -652,17 +664,23 @@
         card.append(rows, addConditionButton);
         } else {
           const outputs = make('div', '', 'task-condition-rows');
-          for (const [port, label] of (isEvent || isActionOutputs ? (node.eventOutputs || node.actionOutputs).map(output => [output.port, output.label]) : [['body', node.logic.type === 'repeat' ? 'Each repetition' : 'Each file'], ['done', 'After loop']])) {
+          for (const [port, label] of (isEvent || isActionOutputs ? (node.eventOutputs || node.actionOutputs).map(output => [output.port, output.label]) : [['body', node.logic.type === 'repeat' ? 'Each repetition' : 'Each file'], ['done', node.logic.type === 'for-each-file' ? 'After loop · Folder' : 'After loop']])) {
             const line = make('div', '', 'task-logic-line'); line.dataset.conditionControl = 'true';
-            const choose = button(label, event => openBranchPicker(node, event.currentTarget, undefined, port), 'task-logic-output'); choose.dataset.logicPort = port; choose.title = isEvent && port === 'folder' ? 'The folder containing this file' : port === 'original' ? 'The source file, unchanged by copying' : port === 'copied' ? 'The new file at the copy destination' : label; choose.disabled = busy;
+            const choose = button(label, event => openBranchPicker(node, event.currentTarget, undefined, port), 'task-logic-output'); choose.dataset.logicPort = port; choose.title = node.logic && port === 'done' ? (node.logic.type === 'for-each-file' ? 'Passes the original input folder after all files finish, including an empty folder.' : 'Passes the original input after all repetitions finish.') : isEvent && port === 'folder' ? 'The folder containing this file' : port === 'original' ? 'The source file, unchanged by copying' : port === 'copied' ? 'The new file at the copy destination' : label; choose.disabled = busy;
             line.append(choose); outputs.append(line);
           }
           card.append(outputs);
           if (isCategorize) { const add = button('+ Add condition', () => addAICategory(node.rule.id, node.flowKey), 'task-add-condition'); add.dataset.conditionControl = 'true'; add.disabled = busy; card.append(add); }
         }
-      } else { card.append(top); if (!node.rule?.filenameInput) card.append(make('span', node.eventOutputs ? 'Output: ' + node.eventOutputs[0].label : node.text, 'task-node-description')); }
+      } else {
+        card.append(top);
+        if (node.rule?.action === 'ai-action') {
+          const description = make('span', node.text, 'task-node-description task-node-ai-description');
+          description.title = node.text; card.append(description);
+        } else if (!node.rule?.filenameInput) card.append(make('span', node.eventOutputs ? 'Output: ' + node.eventOutputs[0].label : node.text, 'task-node-description'));
+      }
       if (node.localId !== 'trigger' && !node.data) { const port = make('i', '', 'task-port task-port-in'); port.style.top = (node.height / 2 - 5) + 'px'; port.dataset.inputType = 'flow'; port.dataset.accepts = node.accepts.join(' '); port.title = 'Input: ' + node.accepts.join(' or ') + ' · drop a compatible output here'; card.append(port); }
-      if (node.type !== 'skip' && !isContainer) card.append(make('i', '', 'task-port task-port-out'));
+      if (node.type !== 'skip' && !node.terminal && !isContainer) card.append(make('i', '', 'task-port task-port-out'));
       if (node.type === 'action' && node.rule?.action === 'rename') {
         const input = make('i', '', 'task-port task-port-filename'); input.dataset.inputType = 'filename'; input.title = 'Filename input · drop AI Response or a variable output here'; card.append(input);
         const label = make('span', node.rule.filenameInput ? 'Filename · ' + node.text : 'Filename', 'task-node-filename-input'); card.append(label);
@@ -687,15 +705,15 @@
         const bounds = event.target.getBoundingClientRect(); openNodeMenu(node, conditionId, bounds.left + 12, bounds.bottom);
       });
       if (node.active) attachNodeDrag(card, node, handle); nodeLayer.append(card);
-      const ports = isCondition ? node.conditions : isLogic ? [{ logicPort: 'body' }, { logicPort: 'done' }] : node.eventOutputs || isCategorize || node.actionOutputs?.length ? (node.eventOutputs || node.actionOutputs).map(output => ({ logicPort: output.port })) : node.type !== 'skip' ? [null] : [];
+      const ports = node.terminal ? [] : isCondition ? node.conditions : isLogic ? [{ logicPort: 'body' }, { logicPort: 'done' }] : node.eventOutputs || isCategorize || node.actionOutputs?.length ? (node.eventOutputs || node.actionOutputs).map(output => ({ logicPort: output.port })) : node.type !== 'skip' ? [null] : [];
       for (const condition of ports) {
-        const outputName = node.actionOutputs?.find(output => output.port === condition?.logicPort)?.label || portLabel(condition?.logicPort);
+        const outputName = node.logic && condition?.logicPort === 'done' ? (node.logic.type === 'for-each-file' ? 'After loop · Original input folder' : 'After loop · Original input') : node.actionOutputs?.find(output => output.port === condition?.logicPort)?.label || portLabel(condition?.logicPort);
         const add = button('+', event => openBranchPicker(node, event.currentTarget, condition?.id, condition?.logicPort), 'task-node-add');
         add.dataset.sourceId = node.localId; add.dataset.flowKey = node.flowKey; add.dataset.activeFlow = String(node.active);
         if (condition?.id) add.dataset.conditionId = condition.id;
         if (condition?.logicPort) add.dataset.logicPort = condition.logicPort;
         add.setAttribute('aria-pressed', String(Boolean(branchContext && node.active && branchContext.sourceId === node.localId && branchContext.conditionId === condition?.id && branchContext.port === condition?.logicPort)));
-        add.disabled = busy; add.setAttribute('aria-label', node.data ? 'Use ' + node.title + ' as input' : 'Add a branch from ' + (condition?.logicPort ? outputName : condition ? conditionLabel(condition) : node.title)); add.title = node.data ? 'Text output · drag to a filename input, or click to use the toolbox' : (condition?.logicPort ? outputName + ' output · ' : '') + 'Drag to a compatible input, or click to use the toolbox';
+        add.disabled = busy; add.setAttribute('aria-label', node.data ? 'Use ' + node.title + ' as input' : 'Add a branch from ' + (condition?.logicPort ? outputName : condition ? conditionLabel(condition) : node.title)); add.title = node.data && portTypes.dataOutputType(node.data) === 'folder' ? 'Folder output · drag to a folder input, or click to choose the next action' : node.data ? 'Text output · drag to a filename input, or click to use the toolbox' : (condition?.logicPort ? outputName + ' output · ' : '') + 'Drag to a compatible input, or click to use the toolbox';
         add.style.left = (node.x + node.width) + 'px'; add.style.top = (node.y + outputOffset(node, condition?.id, condition?.logicPort)) + 'px'; nodeLayer.append(add);
       }
     }
@@ -737,7 +755,7 @@
   }
   function wireIssue(source, target, inputType, conditionId, port) {
     if (!source || !target || source.flowKey !== target.flowKey || source.localId === target.localId) return 'Connect different nodes within the same flow.';
-    if (source.data) return inputType === 'filename' && target.rule?.action === 'rename' ? null : 'Text outputs connect to a Rename filename input.';
+    if (source.data && (portTypes.dataOutputType(source.data) !== 'folder' || inputType === 'filename')) return inputType === 'filename' && target.rule?.action === 'rename' ? null : 'Text outputs connect to a Rename filename input.';
     if (!['flow', 'destination'].includes(inputType)) return 'Connect this output to a compatible input.';
     if (!canConnect(source.localId, target.localId, connectionsFor(draft), { port: actualOutputPort(source.localId, port), conditionId, input: inputType })) return 'This connection is duplicated, invalid, or would create a cycle.';
     if (source.logic && !['body', 'done'].includes(port)) return 'Choose a loop output.';
@@ -807,7 +825,7 @@
     if (!current.moved) return;
     setTimeout(() => { suppressWireClick = false; }, 0);
     if (!target || issue) return status(issue || 'Connection canceled. Drop onto a compatible input.', Boolean(issue));
-    if (current.source.data) {
+    if (current.source.data && input.dataset.inputType === 'filename') {
       bindFilename(target.rule, current.source.data.id);
     } else {
       const condition = draft.conditions?.find(item => item.id === current.conditionId);
@@ -832,24 +850,27 @@
     let start = null;
     handle.addEventListener('pointerdown', event => {
       if (busy || event.button !== 0) return;
-      dragged = false; start = { x: event.clientX, y: event.clientY, left: node.x, top: node.y };
+      const bounds = world.getBoundingClientRect();
+      dragged = false; start = { x: event.clientX, y: event.clientY, grabX: (event.clientX - bounds.left) / zoom - node.x, grabY: (event.clientY - bounds.top) / zoom - node.y };
       handle.setPointerCapture(event.pointerId);
     });
     handle.addEventListener('pointermove', event => {
       if (!start) return;
       const dx = (event.clientX - start.x) / zoom, dy = (event.clientY - start.y) / zoom;
       if (!dragged && Math.hypot(dx, dy) < 4) return;
-      dragged = true; node.x = Math.max(4, Math.min(worldWidth - 40 - node.width, start.left + dx)); node.y = Math.max(node.offsetY + 4, Math.min(node.offsetY + flowLanes.find(lane => lane.key === activeFlowKey).height - 85 - node.height, start.top + dy));
+      const bounds = world.getBoundingClientRect();
+      dragged = true; cameraAdjusted = true; node.x = (event.clientX - bounds.left) / zoom - start.grabX; node.y = (event.clientY - bounds.top) / zoom - start.grabY;
       positions.set(node.localId, { x: node.x, y: node.y - node.offsetY }); card.style.left = node.x + 'px'; card.style.top = node.y + 'px'; positionNodeAdd(node); drawEdges();
     });
     const end = () => { start = null; setTimeout(() => { dragged = false; }, 0); };
-    handle.addEventListener('pointerup', end); handle.addEventListener('pointercancel', end);
+    handle.addEventListener('pointerup', end); handle.addEventListener('pointercancel', end); handle.addEventListener('lostpointercapture', end);
     card.addEventListener('keydown', event => {
       if (event.target !== card && event.target !== handle || !event.key.startsWith('Arrow')) return;
       event.preventDefault();
       if (event.altKey) {
-        node.x = Math.max(4, Math.min(worldWidth - 40 - node.width, node.x + (event.key === 'ArrowRight' ? 16 : event.key === 'ArrowLeft' ? -16 : 0)));
-        node.y = Math.max(node.offsetY + 4, Math.min(node.offsetY + flowLanes.find(lane => lane.key === activeFlowKey).height - 85 - node.height, node.y + (event.key === 'ArrowDown' ? 16 : event.key === 'ArrowUp' ? -16 : 0)));
+        cameraAdjusted = true;
+        node.x += event.key === 'ArrowRight' ? 16 : event.key === 'ArrowLeft' ? -16 : 0;
+        node.y += event.key === 'ArrowDown' ? 16 : event.key === 'ArrowUp' ? -16 : 0;
         positions.set(node.localId, { x: node.x, y: node.y - node.offsetY }); card.style.left = node.x + 'px'; card.style.top = node.y + 'px'; positionNodeAdd(node); drawEdges();
       } else {
         const index = graphNodes.findIndex(item => item.id === node.id), delta = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
@@ -880,31 +901,37 @@
   }
   function applyZoom() {
     applyCamera();
-    stage.style.width = worldWidth * zoom + 'px'; stage.style.height = worldHeight * zoom + 'px'; zoomLabel.textContent = Math.round(zoom * 100) + '%';
+    zoomLabel.textContent = Math.round(zoom * 100) + '%';
     world.style.setProperty('--task-control-scale', String(1 / zoom));
     world.style.setProperty('--task-row-control-scale', String(Math.min(1 / zoom, 1.5)));
   }
   function setZoom(value, manual = true) {
     if (manual) cameraAdjusted = true;
-    zoom = Math.max(.2, Math.min(1.6, value)); applyZoom();
+    zoom = Math.max(manual ? Math.min(.02, zoom) : Number.EPSILON, Math.min(1.6, value)); applyZoom();
   }
   function zoomAt(value, clientX, clientY) {
     const before = world.getBoundingClientRect();
     const anchorX = (clientX - before.left) / zoom, anchorY = (clientY - before.top) / zoom;
     setZoom(value);
-    // Stage centering and scroll bounds can change at this scale; measure after layout.
+    // Keep the same graph point under the pointer while changing scale.
     const after = world.getBoundingClientRect();
     camera.x += clientX - (after.left + anchorX * zoom);
     camera.y += clientY - (after.top + anchorY * zoom);
     applyCamera();
   }
-  // Chromium exposes trackpad pinch as Ctrl+wheel. Intercept only on the canvas.
+  // Wheel/trackpad scrolling pans; Chromium exposes pinch as Ctrl+wheel.
   // https://developer.mozilla.org/en-US/docs/Web/API/Element/wheel_event
   viewport.addEventListener('wheel', event => {
-    if (!event.ctrlKey || view !== 'flow' || !dialog.open) return;
+    if (view !== 'flow' || !dialog.open) return;
     event.preventDefault(); event.stopPropagation();
     if (busy || pan || wireDrag || !Number.isFinite(event.deltaY)) return;
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
+    if (!event.ctrlKey) {
+      cameraAdjusted = true; closeNodeMenu(false);
+      camera.x -= (event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX) * unit;
+      camera.y -= (event.shiftKey && !event.deltaX ? 0 : event.deltaY) * unit;
+      applyCamera(); return;
+    }
     const delta = Math.max(-200, Math.min(200, event.deltaY * unit));
     zoomAt(zoom * Math.exp(-delta * .01), event.clientX, event.clientY);
   }, { passive: false, capture: true });
@@ -915,7 +942,9 @@
   function fit(force = false) {
     if (!dialog.open || view !== 'flow' || !viewport.clientWidth || !force && (cameraAdjusted || pan)) return;
     resetCamera();
-    setZoom(Math.min(1, (viewport.clientWidth - 40) / worldWidth, (viewport.clientHeight - 24) / worldHeight), false);
+    const bounds = window.sorloCanvasGeometry.contentBounds([...graphNodes, ...flowLanes.map(lane => ({ x: 0, y: lane.top + 14, width: 240, height: 32 }))]);
+    const fitted = window.sorloCanvasGeometry.fitCamera(bounds, viewport.clientWidth, viewport.clientHeight);
+    setZoom(fitted.zoom, false); camera.x = fitted.x; camera.y = fitted.y; applyCamera();
   }
   let pan = null;
   function finishPan(event) {
@@ -1061,12 +1090,19 @@
         const condition = draft.conditions.find(item => item.id === edge?.conditionId);
         card.append(make('p', condition ? 'From: ' + conditionLabel(condition) : 'No condition connected', 'task-help'));
         if (condition) card.append(button('Edit condition', () => selectCondition(activeFlowKey, condition.id), 'task-text-action'));
+      } else if (!draft.nodes.includes('route')) {
+        extensions.wrapper.hidden = true;
+        card.append(make('p', 'This action receives every file from the starting event. Add Conditions if you want to filter by file type.', 'task-help'));
       }
       card.append(extensions.wrapper);
       if (rule.action === 'ai-categorize') {
         renderAICategorizeSettings(card, rule);
       } else if (rule.action === 'ai-action') {
         renderAIActionSettings(card, rule);
+      } else if (rule.action === 'delete') {
+        card.append(make('p', 'Input: File or folder. This action ends the branch.', 'task-help'), make('p', 'Move the connected file or folder (including its contents) to the system Trash or Recycle Bin after review and confirmation. Execution is not connected yet; saving this draft deletes nothing.', 'task-help'));
+      } else if (rule.action === 'unzip') {
+        card.append(make('p', 'Input: ZIP archive file. Output: Extracted folder.', 'task-help'), make('p', 'Extract into a new folder named after the archive beside the ZIP, keeping the original archive. Extraction is not connected yet; this node currently saves the flow only.', 'task-help'));
       } else if (rule.action === 'rename') {
         renderRenameInput(card, rule);
       } else if (rule.action === 'move' && draft.edges?.some(edge => edge.to === 'action:' + rule.id && edge.input === 'destination')) {
@@ -1143,19 +1179,20 @@
     const nodes = new Set(value.nodes || flowNodes(value).nodes.map(node => node.id));
     const edges = [];
     const add = (from, to) => { if (nodes.has(from) && nodes.has(to)) edges.push({ from, to }); };
-    add('trigger', 'route');
+    if (nodes.has('route')) add('trigger', 'route');
     if (value.conditions) return edges;
     for (const rule of value.rules) {
-      if (nodes.has('destination:' + rule.id)) { add('route', 'destination:' + rule.id); add('destination:' + rule.id, 'action:' + rule.id); }
-      else add('route', 'action:' + rule.id);
+      const source = nodes.has('route') ? 'route' : 'trigger';
+      if (nodes.has('destination:' + rule.id)) { add(source, 'destination:' + rule.id); add('destination:' + rule.id, 'action:' + rule.id); }
+      else add(source, 'action:' + rule.id);
     }
-    add('route', 'skip'); return edges;
+    if (nodes.has('route')) add('route', 'skip'); return edges;
   }
   function pruneConnections() {
     if (draft.edges) draft.edges = draft.edges.filter(edge => draft.nodes.includes(edge.from) && draft.nodes.includes(edge.to) && (!edge.conditionId || draft.conditions?.some(condition => condition.id === edge.conditionId)));
   }
   function canConnect(from, to, edges, output) {
-    if (from === to || from.startsWith('data:') || to.startsWith('data:') || from === 'skip' || to === 'trigger' || edges.some(edge => edge.from === from && edge.to === to && (!output || edge.port === output.port && edge.conditionId === output.conditionId && (edge.input || 'flow') === output.input))) return false;
+    if (from === to || (from.startsWith('data:') && !folderVariable(from)) || to.startsWith('data:') || from === 'skip' || to === 'trigger' || edges.some(edge => edge.from === from && edge.to === to && (!output || edge.port === output.port && edge.conditionId === output.conditionId && (edge.input || 'flow') === output.input))) return false;
     if (output?.input === 'destination' && edges.some(edge => edge.to === to && edge.input === 'destination')) return false;
     const pending = [to], seen = new Set();
     while (pending.length) {
@@ -1166,11 +1203,12 @@
     return true;
   }
   function portLabel(port, sourceId, value = draft) {
+    if (port === 'done' && value.logicNodes?.some(node => 'logic:' + node.id === sourceId && node.type === 'for-each-file')) return 'After loop · Folder';
     if (port?.startsWith('category:')) return value.rules.filter(rule => !sourceId || 'action:' + rule.id === sourceId).flatMap(rule => rule.categories || []).find(category => 'category:' + category.id === port)?.label || 'Category';
     return { file: 'File', folder: 'Folder', body: 'Loop body', done: 'After loop', original: 'Original file', copied: 'Copied file' }[port] || port; }
   function actualOutputPort(sourceId, port) { return port || (sourceId === 'trigger' ? portTypes.eventOutputs(draft.trigger)[0].port : undefined); }
   function newNodeTypeIssue(kind, sourceId, port) {
-    const accepts = kind === 'for-each-file' ? ['folder'] : ['repeat', 'ai-action', 'skip', 'move'].includes(kind) ? ['file', 'folder'] : ['file'];
+    const accepts = kind === 'for-each-file' ? ['folder'] : ['repeat', 'ai-action', 'skip', 'move', 'delete'].includes(kind) ? ['file', 'folder'] : ['file'];
     const sends = portTypes.outputTypes(draft, sourceId, actualOutputPort(sourceId, port), connectionsFor(draft));
     return sends.length && (kind !== 'move' || sends.length === 1) && sends.every(type => accepts.includes(type)) ? null : 'This node accepts ' + accepts.join(' or ') + ' input; this output provides ' + sends.join(' or ') + '.';
   }
@@ -1231,7 +1269,7 @@
   }
   function branchAllows(category, kind) {
     if (!branchContext) return true;
-    if (branchContext.sourceId.startsWith('data:')) return kind === 'rename';
+    if (branchContext.sourceId.startsWith('data:') && !folderVariable(branchContext.sourceId)) return kind === 'rename';
     if (!['conditions', 'actions', 'logic'].includes(category)) return false;
     if (branchContext.sourceId === 'route') {
       if (category === 'conditions' && kind === 'route') return false;
@@ -1278,11 +1316,11 @@
   }
   function insertNode(kind, sourceId = null, branch = null, port = null) {
     if (busy) return;
-    if (sourceId && !sourceId.startsWith('data:')) { const issue = newNodeTypeIssue(kind, sourceId, port); if (issue) return status(issue, true); }
+    if (sourceId && (!sourceId.startsWith('data:') || folderVariable(sourceId))) { const issue = newNodeTypeIssue(kind, sourceId, port); if (issue) return status(issue, true); }
     if (kind === 'ai-response') return insertAIResponse();
     if (kind.startsWith('var-')) return insertVariable(kind.slice(4));
     if (['for-each-file', 'repeat'].includes(kind)) return insertLogic(kind, sourceId, branch, port);
-    const dataSource = sourceId?.startsWith('data:') ? sourceId.slice(5) : null;
+    const dataSource = sourceId?.startsWith('data:') && !folderVariable(sourceId) ? sourceId.slice(5) : null;
     if (dataSource && kind !== 'rename') return status('Use this text output with a Rename filename input.', true);
     ensureExplicitNodes();
     if (sourceId && !draft.edges) draft.edges = connectionsFor(draft);
@@ -1291,17 +1329,24 @@
       draft.trigger = kind === 'daily' ? { type: kind, time: '12:00', timeZone: 'America/Chicago' }
         : kind === 'interval' ? { type: kind, minutes: 30 } : { type: kind };
       selectedNode = 'trigger';
-    } else if (['copy', 'move', 'rename', 'ai-action', 'ai-categorize'].includes(kind)) {
+    } else if (['copy', 'move', 'rename', 'unzip', 'delete', 'ai-action', 'ai-categorize'].includes(kind)) {
       if (draft.rules.length >= 20) return status('A task can contain at most 20 actions.', true);
-      const rule = newRule(branch?.extensions); rule.action = kind;
+      if (draft.nodes.includes('trigger') && !draft.nodes.includes('route') && !draft.edges) draft.edges = connectionsFor(draft);
+      const rule = newRule(branch?.extensions || (draft.nodes.includes('route') ? (kind === 'unzip' ? ['zip'] : ['*']) : ['*'])); rule.action = kind;
       if (['ai-action', 'ai-categorize'].includes(kind)) { rule.prompt = ''; rule.permissions = { read: false, write: false }; }
-      if (kind === 'ai-categorize') { rule.categories = []; rule.maxAttempts = window.sorloTextHarness.defaultMaxAttempts; }
+      if (kind === 'ai-categorize') { rule.categories = []; rule.maxAttempts = window.sorloSettings.get().aiMaxAttempts; }
       if (dataSource) rule.filenameInput = filenameBinding(dataSource);
       const fallbackIndex = draft.rules.findIndex(item => isFallbackRule(item));
       if (branch?.type !== 'otherwise' && fallbackIndex >= 0) draft.rules.splice(fallbackIndex, 0, rule); else draft.rules.push(rule);
       selectedNode = 'action:' + rule.id;
     } else selectedNode = kind;
     if (!draft.nodes.includes(selectedNode)) draft.nodes.push(selectedNode);
+    if (!sourceId && !dataSource && selectedNode.startsWith('action:') && draft.nodes.includes('trigger') && !draft.nodes.includes('route')) {
+      draft.edges ||= connectionsFor(draft);
+      const accepted = portTypes.inputTypes(draft, selectedNode);
+      const output = portTypes.eventOutputs(draft.trigger).find(item => accepted.includes(item.type));
+      if (output) connectBranch('trigger', selectedNode, null, output.port);
+    }
     if (kind === 'route' && !draft.conditions) { draft.conditions = []; draft.edges ||= connectionsFor(draft); }
     if (sourceId && !dataSource && canConnect(sourceId, selectedNode, draft.edges)) connectBranch(sourceId, selectedNode, branch, port);
     closeBranchPicker(false);
@@ -1345,7 +1390,7 @@
     if (!toolboxDrag || busy || view !== 'flow' || !dialog.open || toolboxDrag.generation !== generation) return null;
     const bounds = world.getBoundingClientRect();
     const x = (event.clientX - bounds.left) / zoom, y = (event.clientY - bounds.top) / zoom;
-    const lane = flowLanes.find(item => y >= item.top && y < item.top + item.height) || (y < 0 ? flowLanes[0] : flowLanes.at(-1));
+    const lane = flowLanes.find(item => item.key === toolboxDrag.flowKey);
     if (!lane) return null;
     const { entry, category, branch } = toolboxDrag;
     if (branch && lane.key !== toolboxDrag.flowKey) return null;
@@ -1373,7 +1418,7 @@
     toolboxDropGhost.hidden = !target; viewport.classList.toggle('task-toolbox-drop-active', Boolean(target));
     if (target) {
       toolboxDropGhost.textContent = toolboxDrag.entry.label;
-      toolboxDropGhost.style.left = Math.max(4, target.x - 110) + 'px'; toolboxDropGhost.style.top = Math.max(target.lane.offsetY + 4, target.y - 55) + 'px';
+      toolboxDropGhost.style.left = (target.x - 110) + 'px'; toolboxDropGhost.style.top = (target.y - 55) + 'px';
     }
   });
   viewport.addEventListener('dragleave', event => {
@@ -1400,9 +1445,9 @@
     const added = nodeDescription(selectedNode);
     if (!added || before.has(added.localId)) return;
     const lane = flowLanes.find(item => item.key === activeFlowKey);
-    positions.set(added.localId, { x: Math.max(4, target.x - added.width / 2), y: Math.max(4, target.y - lane.offsetY - added.height / 2) });
+    positions.set(added.localId, { x: target.x - added.width / 2, y: target.y - lane.offsetY - added.height / 2 });
     renderGraph(); renderInspector();
-    // Opening settings or growing the graph can re-center the stage.
+    // Opening settings can resize the viewport; preserve the drop position.
     const after = world.getBoundingClientRect(); camera.x += target.bounds.left - after.left; camera.y += target.bounds.top - after.top; applyCamera();
     const card = nodeLayer.querySelector('[data-node-id="' + added.localId + '"]'); (card?.querySelector('.task-condition-header') || card)?.focus({ preventScroll: true });
   });
@@ -1462,7 +1507,7 @@
         const item = button('', () => { if (!suppressToolboxClick) chooseToolboxNode(entry, category.id); }, 'task-toolbox-item'); item.dataset.toolboxNode = entry.kind;
         const glyph = make('span', '', 'task-toolbox-item-icon'); glyph.append(icon(entry.icon || category.icon));
         const label = make('span', '', 'task-toolbox-item-label'); label.append(make('strong', entry.label), make('small', entry.description));
-        if (['actions', 'conditions', 'logic'].includes(category.id)) { const types = entry.kind === 'for-each-file' ? 'Folder' : entry.kind === 'move' ? 'File + destination Folder' : ['repeat', 'ai-action', 'skip'].includes(entry.kind) ? 'File / Folder' : 'File'; label.append(make('span', types + ' input', 'task-toolbox-input-type')); }
+        if (['actions', 'conditions', 'logic'].includes(category.id)) { const types = entry.kind === 'for-each-file' ? 'Folder' : entry.kind === 'move' ? 'File + destination Folder' : ['repeat', 'ai-action', 'skip', 'delete'].includes(entry.kind) ? 'File / Folder' : 'File'; label.append(make('span', types + ' input', 'task-toolbox-input-type')); }
         const selected = category.id === 'events' ? draft.trigger?.type === entry.kind : exists;
         const add = make('span', selected ? '✓' : exists ? '–' : '+', 'task-toolbox-item-add'); add.setAttribute('aria-hidden', 'true');
         item.append(glyph, label, add);
@@ -1493,7 +1538,7 @@
     { key: 'file-name', label: 'File name', icon: 'trigger', short: 'Current filename', description: 'The current file’s name including its extension. Use File stem for a name without its extension.' },
     { key: 'file-stem', label: 'File stem', icon: 'rename', short: 'Name without extension', description: 'The current file’s name without its final extension.' },
     { key: 'file-extension', label: 'File extension', icon: 'trigger', short: 'Current extension', description: 'The current file’s final extension without the dot.' },
-    { key: 'folder-path', label: 'Folder path', icon: 'destination', short: 'Full task folder path', description: 'The task folder’s complete path.' },
+    { key: 'folder-path', label: 'Folder path', icon: 'destination', short: 'Task folder · Folder output', description: 'The task folder as a folder output. Connect it to a folder input; filename inputs use its path as text.' },
     { key: 'file-path', label: 'File path', icon: 'trigger', short: 'Full current file path', description: 'The current file’s complete path.' }
   ];
   const toolboxCatalog = [
@@ -1512,6 +1557,8 @@
     ] },
     { id: 'actions', label: 'Actions', icon: 'actionType', items: [
       { kind: 'copy', icon: 'action', label: 'Copy file', description: 'Propose a copy to a destination folder.' },
+      { kind: 'delete', icon: 'trash', label: 'Delete', description: 'Move a file or folder to Trash / Recycle Bin. Draft only.', keywords: ['remove', 'trash', 'recycle', 'directory'] },
+      { kind: 'unzip', icon: 'destination', label: 'Unzip', description: 'ZIP archive in, extracted folder out. Draft only.', keywords: ['extract', 'archive', 'zip', 'folder'] },
       { kind: 'move', label: 'Move file', description: 'Propose moving a file to a destination folder.', icon: 'destination' },
       { kind: 'ai-action', label: 'AI Action', description: 'Custom AI instructions with Read and Write permissions.', icon: 'aiResponse', keywords: ['ask sorlo', 'prompt', 'ai'] },
       { kind: 'rename', label: 'Rename file', description: 'Set a filename prefix or use a data input.', icon: 'rename' },

@@ -156,3 +156,36 @@ AI Categorize is a file-input action with a categorization prompt and user-named
 
 
 The AI categorization node is named AI Conditions and belongs in the Conditions toolbox tab. Keep existing saved IDs compatible.
+
+
+Keep the Sorlo chat conversation header compact: a quiet history icon, modest sans-serif conversation title, and a small compose icon with New chat tooltip. Avoid duplicate visible New chat labels, circular outlined header buttons, serif subheadings, and a bordered header strip. Chat history uses flat rows with subdued dates and a narrow active marker. Keep accessible names and keyboard focus visible.
+
+
+File details presents its actual preview as the top visual, then filename and metadata. Remove the File selection subtitle and Built-in preview section heading; avoid a duplicate large icon above a working preview. Use Chat, File details, Notes as the tab order, retaining notes and local summary controls under Notes.
+
+
+Settings replaces the sidebar's Explorer prototype footer with a quiet gear and label. Use a Visual Studio-inspired options layout: search above a categorized left navigation and a scrollable right form, grouped File editor / Sorlo AI, compact labeled controls, restrained separators, local save status, and Reset section. Provide the same entry point in collapsed sidebars and Cmd/Ctrl+,. Only expose preferences connected to real behavior. Keep per-question filters and task-node permissions contextual; show current local processing limitations as informational text. Preserve native focus/Escape behavior and adapt the form to smaller windows.
+
+
+Keep chat scope text and the filters/privacy disclosure out of the composer surface. Place a small settings gear immediately left of Send. Its popover holds model selection, Read/Write permissions, and per-question filters; it closes on Escape/outside click and returns focus on explicit close. Preserve explicit attachment chips and sourced answer context. Read must be honored at the backend, and unsupported write/model capabilities must remain visibly unavailable.
+
+
+The chat composer + attaches the current eligible explorer file selection in one click, with no popup menu. Keep removable chips, deduplication, the attachment limit, clear disabled state, and Read permission enforcement.
+
+
+Chat's one-click + accepts mixed file/folder selections. Label folder chips distinctly and use the existing Include subfolders control for recursive access. Explicit attachments must stay limited to those paths and roots, rather than silently adding the open folder. Preserve read permissions, limits, overlap deduplication, and missing/link feedback.
+
+
+Chat now converses through OpenAI about explicitly attached files and folders, retaining scope across follow-ups. Replace search-specific filters and result language with context controls and source links. Keep provider and secure key setup in sidebar Settings. Before each cloud request, show a modal with the exact outgoing question, recent history, filenames and bounded excerpts, plus Cancel and Send to OpenAI. Preparing or cancelling sends nothing. Expose truncation and unreadable files without inventing a summary. Removing attachment scope does not erase prior conversational facts; the outgoing review must include history. Write remains unavailable.
+
+
+Provider setup lives in Settings → Sorlo AI → Chat. Offer ChatGPT account, OpenAI API, and Claude API with one clearly labeled active provider and its model picker. Show Continue with ChatGPT, an account connection status, Cancel sign-in and Sign out for the documented browser OAuth flow. Show API account-page links and masked key entry for OpenAI/Claude API connections; never imply an API account-page visit alone connects Sorlo. Label Claude subscription sign-in as unavailable until its registered backend authorization exists. Keep credentials separate from local preferences/history. The per-turn review names the actual selected provider and shows its exact request payload.
+
+
+Include Ollama · Local runtime beside hosted chat connections. Show installed models and a Refresh models button, explicit runtime address and no-key/no-sign-in guidance. Keep the local model preference separate from hosted choices. Explain that on-device processing requires choosing a local model; do not silently start a runtime, fetch a model or fall back to a cloud provider. Retain the same context review and provider-aware send label.
+
+
+Preview permission failures should be recoverable pane states, with a clear operating-system access explanation and Retry preview. Distinguish denied access from moved/missing items and malformed documents. Retrying must target the still-selected item; preview UI must not imply Sorlo can grant OS access itself.
+
+
+Read-only chat sends immediately from the composer, without a confirmation window, per the user's updated instruction. Keep explicit attachments and Read permission as scope controls. Optional Review context remains an inspection tool. Surface disabled Read, unavailable extraction, OS-denied access and empty context directly in chat rather than asking the model to explain absent content. This supersedes earlier outgoing-review modal guidance; filesystem-changing AI actions retain their own confirmation requirements.

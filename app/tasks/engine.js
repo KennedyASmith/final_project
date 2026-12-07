@@ -6,6 +6,8 @@ const { metadataReader } = require('./reader');
 
 // These dependencies expose inspection and planning only; no operation executor exists.
 async function planRule(source, rule, reader) {
+  if (rule.action === 'delete') throw new Error('Delete execution is not connected yet.');
+  if (rule.action === 'unzip') throw new Error('Unzip extraction is not connected yet.');
   if (rule.action === 'ai-categorize') throw new Error('AI Conditions execution is not connected yet.');
   if (rule.action === 'ai-action') throw new Error('AI Action execution is not connected yet.');
   if (rule.filenameInput) throw new Error('A filename data input must be resolved before planning a Rename.');
@@ -20,6 +22,9 @@ async function planRule(source, rule, reader) {
 }
 async function previewTask(input, samples, { reader = metadataReader, planner = planRule } = {}) {
   const draft = validateDraft(input);
+  if (draft.edges?.some(edge => edge.from.startsWith('data:'))) throw new Error('Variable folder inputs are saved drafts. Folder variable resolution is not connected to previews yet.');
+  if (draft.rules.some(rule => rule.action === 'delete')) throw new Error('Delete is a saved draft. Trash/Recycle Bin execution and confirmation are not connected yet.');
+  if (draft.rules.some(rule => rule.action === 'unzip')) throw new Error('Unzip is a saved draft. Archive extraction and folder output resolution are not connected to previews yet.');
   if (draft.rules.some(rule => rule.action === 'ai-categorize')) throw new Error('AI Conditions is a saved draft. Ask Sorlo categorization is not connected to previews yet.');
   if (draft.edges?.some(edge => edge.port && draft.rules.some(rule => rule.action === 'copy' && edge.from === 'action:' + rule.id))) throw new Error('Copy output branches are saved drafts. Original/copied file resolution is not connected to previews yet.');
   if (draft.edges?.some(edge => edge.input === 'destination')) throw new Error('Connected folder destinations are saved drafts. Folder input resolution is not connected to previews yet.');
@@ -30,11 +35,11 @@ async function previewTask(input, samples, { reader = metadataReader, planner = 
     const source = draft.dataNodes?.find(node => node.id === dataInput.filenameInput.nodeId);
     throw new Error(!source ? 'Connect a data source to the Rename filename input before previewing.' : source.type === 'variable' ? 'Variable filename inputs are saved drafts. Variable resolution is not connected to previews yet.' : 'AI Response is a draft data input. Ask Sorlo generation is not connected yet, so this Rename cannot be previewed.');
   }
-  if (draft.nodes && (!draft.nodes.includes('trigger') || !draft.nodes.includes('route') || !draft.rules.length)) throw new Error('Add a starting event, Match file type, and an action from the toolbox before previewing.');
+  if (draft.nodes && (!draft.nodes.includes('trigger') || !draft.rules.length)) throw new Error('Add a starting event and an action from the toolbox before previewing.');
   if (draft.nodes && draft.rules.some(rule => !draft.nodes.includes('action:' + rule.id))) throw new Error('A destination node has no action connected. Add an action before previewing.');
   if (draft.edges) {
     const key = edges => edges.map(edge => edge.from + '>' + edge.to).sort().join('\n');
-    if (key(draft.edges) !== key(defaultEdges(draft))) throw new Error('This custom branch layout is a saved draft. Preview currently supports a starting event, file-type routing, and independent actions.');
+    if (key(draft.edges) !== key(defaultEdges(draft))) throw new Error('This custom branch layout is a saved draft. Preview currently supports a starting event, optional file-type routing, and independent actions.');
   }
   if (draft.conditions?.some(condition => draft.edges.filter(edge => edge.conditionId === condition.id).length > 1)) throw new Error('This custom branch layout is a saved draft. Preview supports one next step per condition.');
   if (!Array.isArray(samples) || samples.length < 1 || samples.length > 100 || samples.some(sample => typeof sample !== 'string')) throw new Error('Choose between 1 and 100 sample files.');
@@ -56,7 +61,11 @@ async function previewTask(input, samples, { reader = metadataReader, planner = 
       if (path.dirname(file.path) !== scope) throw new Error('The sample is outside the selected folder.');
       const extension = path.extname(file.path).slice(1).toLowerCase();
       let rule;
-      if (draft.conditions) {
+      if (draft.nodes && !draft.nodes.includes('route')) {
+        const edge = draft.edges?.find(item => item.from === 'trigger' && (item.to.startsWith('action:') || item.to.startsWith('destination:')));
+        rule = edge && draft.rules.find(item => item.id === edge.to.slice(edge.to.indexOf(':') + 1));
+        if (!rule) { results.push({ source, status: 'skipped', reason: 'No action is connected to this starting event.' }); continue; }
+      } else if (draft.conditions) {
         const condition = draft.conditions.find(item => item.type === 'match' && (item.extensions.includes('*') || item.extensions.includes(extension))) || draft.conditions.find(item => item.type === 'otherwise');
         const edge = condition && draft.edges.find(edge => edge.from === 'route' && edge.conditionId === condition.id);
         rule = edge && draft.rules.find(item => ['action:' + item.id, 'destination:' + item.id].includes(edge.to));

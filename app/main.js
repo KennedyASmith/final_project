@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, shell, nativeTheme, clipboard, nativeImage, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, nativeTheme, clipboard, nativeImage, dialog, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { describeError, validPath, expandPath, completeDirectories, listChildren, getPlaces, getDrives, statEntry, moveItem, moveItems, copyItems, renameItem, createFolder, previewFile, searchFileContents, analyzeStorage } = require('./file-service');
@@ -112,7 +112,7 @@ function createWindow(initialPath = '') {
 app.whenReady().then(() => {
   if (process.platform === 'darwin') app.dock.setIcon(path.join(__dirname, 'assets', 'sorlo-app-icon.png'));
   registerFavoritesHandlers(ipcMain, path.join(app.getPath('userData'), 'favorites.json'));
-  registerAskSorlo(ipcMain);
+  registerAskSorlo(ipcMain, { storagePath: path.join(app.getPath('userData'), 'ask-sorlo-credentials.json'), safeStorage, openExternal: url => shell.openExternal(url), trashItem: location => shell.trashItem(location) });
   registerFolderTasks(ipcMain, { storagePath: path.join(app.getPath('userData'), 'folder-tasks.json'), dialog, BrowserWindow });
   ipcMain.handle('fm:places', getPlaces);
   ipcMain.handle('fm:drives', getDrives);

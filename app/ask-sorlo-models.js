@@ -20,12 +20,12 @@ function planTurn({ question, scope, newScope }, previous) {
   if (/^(?:please\s+)?(?:move|copy|rename|delete|create)\b/i.test(text)) {
     return { reply: 'File changes are outside this chat preview. You can use Sorlo’s file view to work with the files you’ve reviewed.' };
   }
-  if (!scope.folder && !scope.files?.length) {
-    return { reply: 'Open a folder for me to search, or use the plus button to attach selected files, then ask your question again.' };
+  if (!scope.folder && !scope.files?.length && !scope.folders?.length) {
+    return { reply: 'Open a folder for me to search, or use the plus button to attach selected files or folders, then ask your question again.' };
   }
 
   const allowed = new Set(scope.files || []);
-  const paths = newScope || scope.folder ? [] : previous?.paths || [];
+  const paths = newScope || scope.folder || scope.folders?.length ? [] : previous?.paths || [];
   const ordinal = text.match(/\b(?:the\s+)?(first|second|third|fourth|fifth)\s+(?:one|file|source|result)\b|\bsource\s+\[?([1-5])\b/i);
   const short = /\b(?:shorter|more concise|briefly|in one sentence)\b/i.test(text);
   const restate = /^(?:(?:can|could|would) you )?(?:please )?(?:explain|summarize|describe)\s+(?:that|it|those|them|these)(?:\s+(?:again|more|in (?:more )?detail))?[?.! ]*$/i.test(text);

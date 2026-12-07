@@ -45,10 +45,10 @@
 .task-zoom-tools { display:flex; align-items:center; gap:4px; margin-left:auto; }
 .task-zoom-tools button { font-size:10px; padding:4px 7px; background:transparent; }
 .task-zoom-tools span { font-size:10px; min-width:34px; text-align:center; color:var(--task-muted); font-variant-numeric:tabular-nums; }
-.task-canvas-viewport { flex:1; min-height:190px; overflow:auto; position:relative; background-color:var(--task-bg); background-image:radial-gradient(circle,var(--task-grid) 1px,transparent 1px),linear-gradient(var(--task-grid) 1px,transparent 1px),linear-gradient(90deg,var(--task-grid) 1px,transparent 1px); background-size:16px 16px,80px 80px,80px 80px; cursor:grab; overscroll-behavior:contain; }
+.task-canvas-viewport { flex:1; min-height:190px; overflow:hidden; position:relative; background-color:var(--task-bg); background-image:radial-gradient(circle,var(--task-grid) 1px,transparent 1px),linear-gradient(var(--task-grid) 1px,transparent 1px),linear-gradient(90deg,var(--task-grid) 1px,transparent 1px); background-size:16px 16px,80px 80px,80px 80px; cursor:grab; overscroll-behavior:contain; }
 .task-canvas-viewport.panning { cursor:grabbing; }
-.task-graph-stage { position:relative; margin:auto; }
-.task-graph-world { transform-origin:top left; position:relative; }
+.task-graph-stage { position:absolute; inset:0; }
+.task-graph-world { transform-origin:top left; position:absolute; left:0; top:0; }
 .task-wires,.task-node-layer { position:absolute; inset:0; overflow:visible; }
 .task-node-layer { pointer-events:none; }
 .task-edge { fill:none; stroke:#a7b9c8; stroke-width:1.6; }
@@ -63,6 +63,7 @@
 .task-node-icon { width:24px; height:24px; flex:none; display:grid; place-items:center; color:var(--task-accent); }
 .task-node-icon svg,.task-inspector-badge svg { width:23px; height:23px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
 .task-node-description { color:var(--task-muted); font-size:11px; padding-left:32px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.task-node-ai-description { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; white-space:normal; overflow-wrap:anywhere; line-height:1.4; flex-shrink:0; max-height:4.2em; }
 .task-node-trigger .task-node-icon { color:#76d5ae; }
 .task-editor .task-node-trigger { border-color:#58957f; }
 .task-node-route .task-node-icon { color:#b19aff; background:#7962c430; border-radius:5px; }

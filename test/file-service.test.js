@@ -313,3 +313,39 @@ test('storage analysis is read-only and lists largest files first', async () => 
     assert.equal(fs.readFileSync(path.join(fixture, 'small.txt'), 'utf8'), 'a');
   } finally { fs.rmSync(fixture, { recursive: true, force: true }); }
 });
+
+test('preview returns actionable permission failures for metadata, text, folder and document reads', async t => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'sorlo-preview-denied-'));
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+  const note = path.join(fixture, 'note.txt'), document = path.join(fixture, 'document.docx');
+  fs.writeFileSync(note, 'Readable after permission is restored.'); fs.writeFileSync(document, 'blocked before parsing');
+  const lstat = fs.promises.lstat, open = fs.promises.open, opendir = fs.promises.opendir;
+  let deniedAt = 'metadata', code = 'EPERM';
+  const denied = () => Object.assign(new Error('internal filesystem details'), { code });
+  t.mock.method(fs.promises, 'lstat', (...args) => { if (deniedAt === 'metadata') throw denied(); return lstat(...args); });
+  t.mock.method(fs.promises, 'open', (...args) => { if (deniedAt === 'content') throw denied(); return open(...args); });
+  t.mock.method(fs.promises, 'opendir', (...args) => { if (deniedAt === 'folder') throw denied(); return opendir(...args); });
+  for (const stage of ['metadata', 'content', 'folder']) {
+    deniedAt = stage;
+    for (code of ['EPERM', 'EACCES']) {
+      const result = await previewFile(stage === 'folder' ? fixture : note);
+      assert.equal(result.type, 'error'); assert.equal(result.code, 'access-denied'); assert.equal(result.systemCode, code);
+      assert.match(result.message, /permissions.*retry/); assert.ok(!result.message.includes('internal filesystem details'));
+    }
+  }
+  deniedAt = 'content'; const blockedDocument = await previewFile(document);
+  assert.equal(blockedDocument.code, 'access-denied');
+  deniedAt = null;
+  assert.match((await previewFile(note)).text, /permission is restored/);
+  assert.equal(fs.readFileSync(note, 'utf8'), 'Readable after permission is restored.');
+});
+
+test('preview distinguishes missing items and does not hide unexpected failures', async t => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'sorlo-preview-missing-'));
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+  const result = await previewFile(path.join(fixture, 'missing.txt'));
+  assert.equal(result.type, 'error'); assert.equal(result.code, 'missing'); assert.equal(result.systemCode, 'ENOENT');
+  await assert.rejects(previewFile(''), /Invalid preview path/);
+  t.mock.method(fs.promises, 'lstat', async () => { throw Object.assign(new Error('Unexpected device error'), { code: 'EIO' }); });
+  await assert.rejects(previewFile(path.join(fixture, 'file.txt')), { code: 'EIO' });
+});

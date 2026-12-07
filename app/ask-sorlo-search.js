@@ -128,6 +128,7 @@ function xlsxLines(buffer) {
 }
 
 async function pdfLines(buffer, signal, env) {
+  if (!env.SORLO_PDFTOTEXT) throw new Error('PDF text extraction is unavailable. On macOS, restart Sorlo using npm start to build its extractor. On Windows, configure SORLO_PDFTOTEXT.');
   const text = await runTool(env.SORLO_PDFTOTEXT, ['-f', '1', '-l', String(PDF_PAGES + 1), '-layout', '-enc', 'UTF-8', '-', '-'], buffer, signal);
   const pages = text.toString().split('\f');
   if (!pages.at(-1)?.trim()) pages.pop();
@@ -166,6 +167,7 @@ async function extract(location, signal, env) {
     if (helper && (extension === '.pdf' || IMAGES.has(extension))) return appleLines(helper, extension, await read(MAX_BYTES), signal);
     if (extension === '.pdf') return pdfLines(await read(MAX_BYTES), signal, env);
     if (IMAGES.has(extension)) {
+      if (!env.SORLO_TESSERACT) throw new Error('Image text extraction is unavailable. On macOS, restart using npm start to build its extractor. On Windows, configure SORLO_TESSERACT.');
       const output = await runTool(env.SORLO_TESSERACT, ['stdin', 'stdout'], await read(MAX_BYTES), signal);
       return { lines: textLines(output.toString(), 'Image text · OCR', false, true) };
     }
@@ -244,9 +246,11 @@ function parseQuery(question, filters = {}, previousTerms = []) {
 
 async function collect(scope, signal) {
   const paths = new Set();
+  const entries = [];
   const skipped = [];
   let visited = 0;
   let limited = false;
+  const visitedFolders = new Set();
   for (const location of scope.files || []) {
     if (paths.size >= MAX_FILES) { limited = true; break; }
     if (validLocation(location)) paths.add(path.resolve(location));
@@ -255,22 +259,33 @@ async function collect(scope, signal) {
     signal.throwIfAborted();
     try {
       const { resolved } = await verifiedPath(folder, true);
+      const identity = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+      if (visitedFolders.has(identity)) return;
+      visitedFolders.add(identity);
+      entries.push({ path: resolved, name: path.basename(resolved) || resolved, kind: 'Folder' });
       for await (const item of await fs.promises.opendir(resolved)) {
         signal.throwIfAborted();
         if (++visited > MAX_ENTRIES || paths.size >= MAX_ENTRIES) { limited = true; break; }
         const location = path.join(resolved, item.name);
-        if (item.isDirectory() && scope.recursive) await walk(location);
-        if (item.isFile()) paths.add(location);
+        if (item.isDirectory()) {
+          entries.push({ path: location, name: item.name, kind: 'Folder' });
+          if (scope.recursive) await walk(location);
+        }
+        if (item.isFile()) {
+          paths.add(location);
+          try { entries.push({ path: location, name: item.name, kind: 'File', size: (await fs.promises.lstat(location)).size }); } catch { /* The file may disappear during enumeration. */ }
+        }
         if (item.isSymbolicLink()) skipped.push({ path: location, name: item.name, reason: 'Link skipped.' });
         if (limited) break;
       }
     } catch {
       signal.throwIfAborted();
-      skipped.push({ path: folder, name: path.basename(folder), reason: 'Folder could not be read.' });
+      skipped.push({ path: folder, name: path.basename(folder), reason: 'Folder could not be read. Check OS access permissions and that it still exists.' });
     }
   }
-  if (scope.folder) await walk(scope.folder);
-  return { paths, skipped, limited };
+  const roots = [...new Set([...(scope.folder ? [scope.folder] : []), ...(scope.folders || [])])];
+  for (const folder of roots) { signal.throwIfAborted(); if (limited) break; await walk(folder); }
+  return { paths, entries, skipped, limited };
 }
 
 function matchLine(line, criteria) {
@@ -396,4 +411,42 @@ async function search(question, scope, filters, signal, env = process.env, progr
   return { matches, checked, unchecked: unchecked.slice(0, MAX_FILES), limited, find: criteria.find, breakdown: criteria.breakdown, mode: criteria.mode, terms: criteria.terms };
 }
 
-module.exports = { search, validLocation, verifiedPath, parseQuery, AskSorloDateError };
+// Context assembly deliberately does not rank or discard files using question keywords.
+async function readContext(scope, signal, env = process.env, progress = () => {}) {
+  const listing = await collect(scope, signal), sources = [], checked = [], unchecked = [...listing.skipped];
+  let remaining = 48000, limited = listing.limited;
+  const candidates = [...listing.paths];
+  if ((scope.folder || scope.folders?.length) && listing.entries.length) {
+    const rows = listing.entries.slice(0, 500).map(item => `${item.kind}\t${item.path}${item.size === undefined ? '' : `\t${item.size} bytes`}`);
+    const listingText = `Approved folder listing (names, paths, and file sizes only; file contents are not included here):\n${rows.join('\n')}${listing.entries.length > rows.length ? `\n… ${listing.entries.length - rows.length} more entries omitted.` : ''}`;
+    sources.push({ id: 1, path: scope.folder || scope.folders[0], name: 'Folder contents', isFolder: true, size: listingText.length, truncated: listing.entries.length > rows.length, excerpts: [{ text: listingText, location: 'Direct folder listing', key: '' }] });
+    checked.push({ path: scope.folder || scope.folders[0], name: 'Folder contents' });
+    remaining -= listingText.length;
+  }
+  const perFile = Math.min(8000, Math.max(600, Math.floor(48000 / Math.max(1, Math.min(candidates.length, 80)))));
+  for (const location of candidates.slice(0, MAX_FILES)) {
+    signal.throwIfAborted();
+    const name = path.basename(location);
+    if (remaining <= 0) { limited = true; break; }
+    try {
+      const { stat } = await verifiedPath(location);
+      const extracted = await extract(location, signal, env);
+      const text = extracted.lines.map(line => line.text).join('\n').trim();
+      checked.push({ path: location, name });
+      if (!text) { unchecked.push({ path: location, name, reason: IMAGES.has(path.extname(location).toLowerCase()) ? 'No readable text was found in this image. Chat currently uses OCR, rather than visual image analysis.' : 'No extractable text.' }); continue; }
+      const excerpt = text.slice(0, Math.min(perFile, remaining)); remaining -= excerpt.length;
+      sources.push({ id: sources.length + 1, path: location, name, size: stat.size, truncated: Boolean(extracted.partial || excerpt.length < text.length), excerpts: [{ text: excerpt, location: 'File content', key: '' }] });
+    } catch (error) {
+      signal.throwIfAborted();
+      const reason = ['EACCES', 'EPERM'].includes(error.code) ? 'The operating system denied file access. Check permissions for Sorlo or the app launching it.'
+        : ['ENOENT', 'ENOTDIR'].includes(error.code) ? 'This file is no longer available at its attached path.' : error.message.slice(0, 240);
+      unchecked.push({ path: location, name, reason });
+    }
+    progress(checked.length + unchecked.length);
+  }
+  if (candidates.length > MAX_FILES || sources.some(source => source.truncated)) limited = true;
+  const result = { matches: sources.map(source => ({ ...source, confidence: true })), checked, unchecked, limited, find: false, breakdown: false, mode: 'anywhere', topic: '', context: true };
+  return { sources, result, omitted: Math.max(0, candidates.length - sources.length), limited };
+}
+
+module.exports = { search, validLocation, verifiedPath, parseQuery, AskSorloDateError, readContext };

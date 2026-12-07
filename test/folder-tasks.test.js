@@ -68,7 +68,7 @@ test('linked samples and linked destination ancestors are rejected', async t => 
 test('schema rejects executable/live fields and unsupported routing while normalizing extensions', async t => {
   const { draft } = await fixture(t);
   for (const patch of [{ mode: 'live' }, { state: 'enabled' }, { script: 'anything' }, { scope: 'relative' }]) assert.throws(() => validateDraft({ ...draft, ...patch }));
-  assert.throws(() => validateDraft({ ...draft, rules: [{ ...draft.rules[0], action: 'delete' }] }));
+  assert.throws(() => validateDraft({ ...draft, rules: [{ ...draft.rules[0], action: 'permanent-delete' }] }));
   assert.throws(() => validateDraft({ ...draft, rules: [{ ...draft.rules[0], prefix: '../' }] }));
   assert.throws(() => validateDraft({ ...draft, rules: [draft.rules[0], draft.rules[0]] }));
   assert.deepEqual(validateDraft({ ...draft, rules: [{ ...draft.rules[0], extensions: ['.PDF', 'pdf'] }] }).rules[0].extensions, ['pdf']);
@@ -298,4 +298,79 @@ test('condition row validation rejects stale ports and invalid predicates; fan-o
   let inspected = false;
   await assert.rejects(previewTask(fanout, [pdf], { reader: { directory: async () => { inspected = true; } } }), /one next step per condition/);
   assert.equal(inspected, false);
+});
+
+test('Unzip drafts persist file input and extracted-folder connections', async t => {
+  const { root, draft } = await fixture(t);
+  const unzip = { id: 'unzip', action: 'unzip', extensions: ['zip'], destination: '', prefix: '' };
+  const input = { ...draft, trigger: { type: 'file-added' }, rules: [unzip, draft.rules[0]],
+    logicNodes: [{ id: 'each', type: 'for-each-file', name: 'Each extracted file', maxItems: 100 }],
+    nodes: ['trigger', 'action:unzip', 'logic:each', 'action:pdf'], edges: [
+      { from: 'trigger', to: 'action:unzip', port: 'file' },
+      { from: 'action:unzip', to: 'logic:each', port: 'folder' },
+      { from: 'logic:each', to: 'action:pdf', port: 'body' }
+    ] };
+  assert.deepEqual(validateDraft(input).edges, input.edges);
+  const types = require('../app/tasks/port-types');
+  assert.deepEqual(types.inputTypes(input, 'action:unzip'), ['file']);
+  assert.deepEqual(types.actionOutputs(input, 'action:unzip'), [{ port: 'folder', label: 'Extracted folder', type: 'folder' }]);
+  assert.deepEqual(types.outputTypes(input, 'action:unzip', 'folder'), ['folder']);
+  assert.deepEqual(types.outputTypes(input, 'action:unzip'), ['folder']);
+  assert.deepEqual(types.outputTypes(input, 'action:unzip', 'file'), []);
+  assert.throws(() => validateDraft({ ...input, edges: [{ from: 'trigger', to: 'action:unzip', port: 'folder' }] }), /accepts file/);
+  assert.throws(() => validateDraft({ ...input, edges: [{ from: 'action:unzip', to: 'action:pdf', port: 'folder' }] }), /accepts file/);
+  const move = { ...draft.rules[0], action: 'move', destination: '' };
+  assert.equal(validateDraft({ ...input, rules: [unzip, move], edges: [{ from: 'action:unzip', to: 'action:pdf', port: 'folder', input: 'destination' }] }).edges[0].input, 'destination');
+  const store = new TaskStore(path.join(root, 'tasks.json'));
+  const saved = await store.save(input);
+  const reloaded = (await new TaskStore(path.join(root, 'tasks.json')).list())[0];
+  assert.deepEqual(reloaded, saved);
+  assert.equal(reloaded.rules[0].action, 'unzip');
+});
+
+test('Unzip previews explicitly refuse unresolved extraction before reading files', async t => {
+  const { draft, scope } = await fixture(t);
+  const archive = path.join(scope, 'Archive.zip'); await fs.writeFile(archive, 'unchanged ZIP fixture');
+  draft.rules = [{ id: 'unzip', action: 'unzip', extensions: ['zip'], destination: '', prefix: '' }];
+  let read = false;
+  const reader = { directory: async () => { read = true; }, file: async () => { read = true; } };
+  await assert.rejects(previewTask(draft, [archive], { reader }), /Unzip is a saved draft/);
+  await assert.rejects(require('../app/tasks/engine').planRule(archive, draft.rules[0], reader), /extraction is not connected/);
+  assert.equal(read, false);
+  assert.equal(await fs.readFile(archive, 'utf8'), 'unchanged ZIP fixture');
+  await assert.rejects(fs.stat(path.join(scope, 'Archive')), { code: 'ENOENT' });
+});
+
+test('Delete persists a file-or-folder terminal action after Unzip', async t => {
+  const { root, draft } = await fixture(t);
+  const remove = { id: 'delete', action: 'delete', extensions: ['*'], destination: '', prefix: '' };
+  const unzip = { id: 'unzip', action: 'unzip', extensions: ['zip'], destination: '', prefix: '' };
+  const input = { ...draft, trigger: { type: 'file-added' }, rules: [unzip, remove],
+    nodes: ['trigger', 'action:unzip', 'action:delete'], edges: [
+      { from: 'trigger', to: 'action:unzip', port: 'file' },
+      { from: 'action:unzip', to: 'action:delete', port: 'folder' }
+    ] };
+  const types = require('../app/tasks/port-types');
+  assert.deepEqual(types.inputTypes(input, 'action:delete'), ['file', 'folder']);
+  assert.deepEqual(types.outputTypes(input, 'action:delete'), []);
+  assert.deepEqual(types.actionOutputs(input, 'action:delete'), []);
+  assert.equal(validateDraft({ ...input, edges: [{ from: 'trigger', to: 'action:delete', port: 'file' }] }).edges.length, 1);
+  assert.equal(validateDraft({ ...input, edges: [{ from: 'trigger', to: 'action:delete', port: 'folder' }] }).edges.length, 1);
+  assert.throws(() => validateDraft({ ...input, edges: [{ from: 'action:delete', to: 'action:unzip' }] }), /terminal action/);
+  const store = new TaskStore(path.join(root, 'tasks.json'));
+  const saved = await store.save(input);
+  assert.deepEqual((await new TaskStore(path.join(root, 'tasks.json')).list())[0], saved);
+});
+
+test('Delete drafts cannot delete files through preview or direct planning', async t => {
+  const { draft, scope, text } = await fixture(t);
+  draft.rules = [{ id: 'delete', action: 'delete', extensions: ['*'], destination: '', prefix: '' }];
+  const before = await fs.readdir(scope); const bytes = await fs.readFile(text);
+  let inspected = false;
+  const reader = { directory: async () => { inspected = true; }, file: async () => { inspected = true; } };
+  await assert.rejects(previewTask(draft, [text], { reader }), /Delete is a saved draft/);
+  await assert.rejects(require('../app/tasks/engine').planRule(scope, draft.rules[0], reader), /Delete execution is not connected/);
+  assert.equal(inspected, false);
+  assert.deepEqual(await fs.readdir(scope), before);
+  assert.deepEqual(await fs.readFile(text), bytes);
 });
