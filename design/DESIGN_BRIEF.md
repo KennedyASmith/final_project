@@ -189,3 +189,13 @@ Preview permission failures should be recoverable pane states, with a clear oper
 
 
 Read-only chat sends immediately from the composer, without a confirmation window, per the user's updated instruction. Keep explicit attachments and Read permission as scope controls. Optional Review context remains an inspection tool. Surface disabled Read, unavailable extraction, OS-denied access and empty context directly in chat rather than asking the model to explain absent content. This supersedes earlier outgoing-review modal guidance; filesystem-changing AI actions retain their own confirmation requirements.
+
+The last onboarding tab introduces Ask Sorlo with short descriptive text beside an explicitly labeled example conversation, attachment chip, and source reference. Stack these on narrow screens. Show provider selection, the selected provider’s model picker, and connection controls directly below the introduction/preview in the same pane. Reuse Settings control builders and saved selections. Disclose immediate saving; clear credential inputs and cancel sign-in when leaving the tab. Keep provider setup optional and the example independent of actual file access or model requests.
+
+Keep the Ask Sorlo description brief and place a single combined provider/model dropdown directly beneath it. Remove the separate model section and routine setup/privacy copy. Show connection controls inline only after a Set up… dropdown choice.
+
+Settings is the single destination for application preferences; remove the header Display button and display tab. Group migrated controls into Appearance, Background, Startup & workspace, Sidebar, Folder views, Widgets, and Local summaries. Preserve live appearance changes and all existing pickers/save/reset controls; place Open Sorlo setup under Appearance.
+
+Access locks must use the local surface’s theme foreground in list, icon, and chat attachment views. Task flows inherit the editor’s canvas, panel, text, selection, and accent tokens, including live theme changes and Match System. Preserve semantic node colors with contrasting light/dark tones.
+
+Chat, including its composer, message bubbles, code blocks, links, Send/Stop states, and review/change dialogs, uses the editor theme tokens. Keep semantic success/warning/error colors legible in light and dark palettes; preserve existing permission and confirmation behavior.

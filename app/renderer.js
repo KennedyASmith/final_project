@@ -159,7 +159,7 @@
     body.setAttribute('x', '2.5'); body.setAttribute('y', '7'); body.setAttribute('width', '11'); body.setAttribute('height', '7.5'); body.setAttribute('rx', '1.6');
     body.setAttribute('fill', 'currentColor');
     const keyhole = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    keyhole.setAttribute('cx', '8'); keyhole.setAttribute('cy', '10.5'); keyhole.setAttribute('r', '0.8'); keyhole.setAttribute('fill', 'var(--main)');
+    keyhole.setAttribute('cx', '8'); keyhole.setAttribute('cy', '10.5'); keyhole.setAttribute('r', '0.8'); keyhole.setAttribute('fill', 'var(--file-area,var(--main))');
     svg.append(shackle, body, keyhole); button.replaceChildren(svg);
   }
   function basename(path) {
@@ -712,9 +712,8 @@
   function renderTabs() {
     const hint = $('tab-drop-hint');
     const fragment = document.createDocumentFragment();
-    const displayOpen = !$('display-panel').hidden;
     for (const tab of state.tabs) {
-      const active = tab.id === state.activeTabId && !displayOpen;
+      const active = tab.id === state.activeTabId;
       const shell = document.createElement('div'); shell.className = `tab${active ? ' active' : ''}`; shell.dataset.tabId = tab.id; shell.draggable = true;
       const main = document.createElement('button'); main.type = 'button'; main.className = 'tab-main'; main.draggable = true; main.setAttribute('role', 'tab'); main.setAttribute('aria-selected', String(active)); main.title = tab.path;
       main.append(makeIcon('folder', 'tab-icon'));
@@ -731,27 +730,6 @@
       });
       const close = document.createElement('button'); close.type = 'button'; close.className = 'tab-close'; close.textContent = '×'; close.title = `Close ${basename(tab.path)}`; close.setAttribute('aria-label', close.title); close.disabled = state.tabs.length === 1 && !paneMode && !ui.workspace.querySelector('.pane-frame'); close.addEventListener('click', () => closeTab(tab.id));
       shell.append(main, close); fragment.append(shell);
-    }
-    if (displayOpen) {
-      const tab = document.createElement('div');
-      tab.className = 'tab active display-tab';
-      const label = document.createElement('button');
-      label.type = 'button';
-      label.id = 'display-tab';
-      label.className = 'tab-main';
-      label.setAttribute('role', 'tab');
-      label.setAttribute('aria-selected', 'true');
-      label.setAttribute('aria-controls', 'display-panel');
-      label.textContent = 'Display';
-      label.addEventListener('click', () => themeSelect.focus());
-      const close = document.createElement('button');
-      close.type = 'button';
-      close.className = 'tab-close';
-      close.setAttribute('aria-label', 'Close Display tab');
-      close.textContent = '×';
-      close.addEventListener('click', () => setDisplayOpen(false, true));
-      tab.append(label, close);
-      fragment.append(tab);
     }
     ui.tabs.replaceChildren(fragment, hint);
     saveWorkspace();
@@ -772,10 +750,6 @@
     requestAnimationFrame(() => ui.tabs.querySelector(`[data-tab-id="${id}"] .tab-main`)?.focus());
   }
   function switchTab(id) {
-    if (!$('display-panel').hidden) {
-      setDisplayOpen(false);
-      ui.tabs.querySelector(`[data-tab-id="${id}"] .tab-main`)?.focus();
-    }
     if (id === state.activeTabId) return;
     closeContextMenu();
     saveActiveTab();
@@ -2595,10 +2569,8 @@
       state.sharedSearchFolder = typeof event.data.folder === 'string' ? event.data.folder : null;
       renderSharedSelection(entries);
       if (event.data.type === 'morrow-show-details' || (entries.length === 1 && entries[0].isDirectory)) revealDetails();
-      if (event.data.type === 'morrow-show-display') { setDisplayOpen(true, true); return; }
       return;
     }
-    if (trustedFrame && event.data?.type === 'morrow-show-display') { setDisplayOpen(true, true); return; }
     if (trustedFrame && event.data?.type === 'morrow-toggle-details') { ui.commandDetails.click(); return; }
     if (trustedFrame && event.data?.type === 'morrow-dock-drag-start') { ui.dockOverlay.classList.add('visible'); return; }
     if (trustedFrame && event.data?.type === 'morrow-dock-drag-end') { hideDockZones(); return; }
@@ -2853,32 +2825,11 @@
     if (mod && event.shiftKey && event.key.toLowerCase() === 'f') { event.preventDefault(); openNavigation('tabs'); }
     if (mod && !event.shiftKey && event.key.toLowerCase() === 'w') {
       event.preventDefault();
-      if (!$('display-panel').hidden) setDisplayOpen(false, true);
-      else closeTab(state.activeTabId);
+      closeTab(state.activeTabId);
     }
     if ((!isMac && event.altKey && event.key === 'ArrowLeft') || (isMac && event.metaKey && event.key === '[')) { event.preventDefault(); ui.back.click(); }
     if ((!isMac && event.altKey && event.key === 'ArrowRight') || (isMac && event.metaKey && event.key === ']')) { event.preventDefault(); ui.forward.click(); }
     if ((!isMac && event.altKey && event.key === 'ArrowUp') || (isMac && event.metaKey && event.key === 'ArrowUp')) { event.preventDefault(); ui.up.click(); }
-  });
-  function setDisplayOpen(open, focus = false) {
-    if (paneMode) {
-      if (open) window.parent.postMessage({ type: 'morrow-show-display' }, '*');
-      return;
-    }
-    $('display-panel').hidden = !open;
-    $('command-display').setAttribute('aria-expanded', String(open));
-    renderTabs();
-    scheduleRender();
-    if (focus) (open ? themeSelect : $('command-display')).focus();
-  }
-
-  $('command-display').addEventListener('click', () => setDisplayOpen($('display-panel').hidden, true));
-  $('close-display').addEventListener('click', () => setDisplayOpen(false, true));
-  $('display-panel').addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      setDisplayOpen(false, true);
-    }
   });
   bindAppearanceSelect($('font-size-select'), 'sorlo.font-size', 'default', value => {
     document.documentElement.dataset.fontSize = value;

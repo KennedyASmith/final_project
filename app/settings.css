@@ -43,3 +43,16 @@
 .settings-credentials input { min-width: 180px; flex: 1; }
 
 .settings-credentials h4 { flex-basis: 100%; margin: 0; font-size: 13px; }
+
+.settings-extra-section fieldset { display: grid; gap: 12px; min-width: 0; margin: 16px 0 0; padding: 0; border: 0; }
+.settings-extra-section fieldset > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.settings-extra-section label { display: grid; gap: 6px; font-size: 12px; }
+.settings-extra-section select, .settings-extra-section input[type=text] { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); background: var(--main); font: inherit; }
+.settings-extra-section :is(button, input, select):focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.settings-extra-section button { justify-self: start; padding: 7px 10px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); background: var(--main); font: inherit; }
+.settings-extra-section label:has(input[type=checkbox]) { display: flex; align-items: center; gap: 8px; }
+.settings-extra-section input[type=checkbox] { accent-color: var(--blue); }
+.settings-extra-section .settings-setup-entry { margin-top: 20px; }
+.settings-extra-section [role=status] { color: var(--muted); font-size: 12px; }
+.settings-extra-section [hidden] { display: none; }
+.settings-extra-section #startup-folder-path { overflow-wrap: anywhere; }

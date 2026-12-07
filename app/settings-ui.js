@@ -38,6 +38,19 @@
       ['aiMaxAttempts', 'Default AI attempt limit', 'For new AI text inputs and AI Conditions nodes. Includes the first response; invalid results fail after the limit. Existing nodes keep their own settings.', { min: 1, max: 100 }]
     ], note: 'Task AI execution is not connected yet. Read and Write permissions are configured per node; these defaults do not grant access to files.' }
   ];
+  const extraBank = document.getElementById('settings-extra-controls');
+  const extraControls = [...(extraBank?.querySelectorAll('[data-settings-category]') || [])];
+  const extras = [
+    ['appearance', 'File editor', 'Appearance'], ['background', 'File editor', 'Background'],
+    ['startup', 'File editor', 'Startup & workspace'], ['sidebar', 'File editor', 'Sidebar'],
+    ['folder-views', 'File editor', 'Folder views'], ['widgets', 'File editor', 'Widgets'],
+    ['summaries', 'Sorlo AI', 'Local summaries']
+  ];
+  for (const [id, group, label] of extras) categories.push({ id, group, label, rows: [], extra: true });
+  categories.sort((a, b) => (a.group === 'File editor' ? 0 : 1) - (b.group === 'File editor' ? 0 : 1));
+  const extraMatches = category => category.extra && [category.label, category.group,
+    ...extraControls.filter(control => control.dataset.settingsCategory === category.id).map(control => control.textContent)
+  ].join(' ').toLowerCase().includes(search.value.trim().toLowerCase());
   const dialog = make('dialog', '', 'settings-dialog'); dialog.id = 'sorlo-settings'; dialog.setAttribute('aria-labelledby', 'settings-title');
   const head = make('header', '', 'settings-head'); const title = make('h2', 'Settings'); title.id = 'settings-title';
   const close = make('button', '×', 'settings-close'); close.type = 'button'; close.setAttribute('aria-label', 'Close settings'); close.addEventListener('click', () => dialog.close()); head.append(title, close);
@@ -52,11 +65,11 @@
     try { prefs.update(patch); status.textContent = 'Saved on this device.'; status.classList.remove('settings-error'); }
     catch (error) { status.textContent = error.message; status.classList.add('settings-error'); }
   }
-  function credentialControls(provider) {
+  function credentialControls(provider, rerender = render, prefix = 'settings') {
     const box = make('div', '', 'settings-credentials');
     const info = make('p', 'Checking connection…'); info.setAttribute('role', 'status');
     if (provider === 'ollama') {
-      const refresh = make('button', 'Refresh models'); refresh.type = 'button'; refresh.addEventListener('click', render);
+      const refresh = make('button', 'Refresh models'); refresh.type = 'button'; refresh.addEventListener('click', rerender);
       box.append(make('h4', 'Ollama connection'), make('p', 'Uses Ollama at 127.0.0.1:11434. No API key or sign-in required. Start Ollama and install a model, then refresh the list. Choose a local model for on-device processing. Sorlo does not start Ollama or download models.'), refresh); return box;
     }
     const label = provider === 'claude' ? 'Claude' : provider === 'chatgpt' ? 'ChatGPT' : 'OpenAI';
@@ -67,7 +80,7 @@
       const refresh = async () => { try { const value = (await window.askSorlo.settings()).providers.chatgpt; info.textContent = value.connected ? 'Connected' + (value.email ? ' · ' + value.email : '') : 'Sign in in your browser and approve ChatGPT plan usage for Sorlo. Account eligibility and usage limits apply.'; disconnect.hidden = !value.connected; connect.textContent = value.connected ? 'Reconnect with ChatGPT' : 'Continue with ChatGPT'; } catch (error) { info.textContent = error.message; } };
       connect.addEventListener('click', async () => {
         connect.disabled = disconnect.disabled = true; cancel.hidden = false; info.textContent = 'Complete sign-in in your browser…';
-        try { await window.askSorlo.signIn(); render(); }
+        try { await window.askSorlo.signIn(); if (box.isConnected) rerender(); }
         catch (error) { info.textContent = error.message; }
         finally { connect.disabled = disconnect.disabled = false; cancel.hidden = true; }
       });
@@ -75,7 +88,7 @@
       disconnect.addEventListener('click', async () => { disconnect.disabled = true; try { const result = await window.askSorlo.signOut(); await refresh(); if (!result.revoked) info.textContent = 'Signed out locally. Remote revocation could not be confirmed; disconnect Sorlo in ChatGPT Settings.'; } catch (error) { info.textContent = error.message; } finally { disconnect.disabled = false; } });
       box.append(connect, cancel, disconnect, info); void refresh(); return box;
     }
-    const caption = make('label', label + ' API key'); caption.htmlFor = provider + '-api-key';
+    const caption = make('label', label + ' API key'); caption.htmlFor = prefix + '-' + provider + '-api-key';
     const input = make('input'); input.id = caption.htmlFor; input.type = 'password'; input.autocomplete = 'off'; input.maxLength = 512; input.placeholder = 'Paste API key';
     const portal = make('button', 'Open ' + label + ' account'), connect = make('button', 'Connect API key'), remove = make('button', 'Remove saved key');
     for (const button of [portal, connect, remove]) button.type = 'button';
@@ -86,31 +99,15 @@
     remove.addEventListener('click', () => void configure({ clear: true }));
     box.append(make('p', provider === 'claude' ? 'Sign into Claude Platform in your browser, then create an API key and connect it here. Claude subscription sign-in is not connected in Sorlo.' : 'Sign into OpenAI Platform in your browser, then create an API key. To use eligible ChatGPT plan access instead, choose ChatGPT account above.'), portal, caption, input, connect, remove, info); void refresh(); return box;
   }
-  function render() {
-    const current = prefs.get(), query = search.value.trim(); nav.replaceChildren(); content.replaceChildren();
-    let group;
-    for (const category of categories) {
-      if (category.group !== group) { group = category.group; nav.append(make('h3', group)); }
-      const count = category.rows.filter(row => matches(row, category)).length;
-      const button = make('button', category.label); button.type = 'button'; button.disabled = Boolean(query && !count);
-      if (!query && category.id === selected) button.setAttribute('aria-current', 'page');
-      button.addEventListener('click', () => { selected = category.id; search.value = ''; render(); content.focus(); }); nav.append(button);
-    }
-    const visible = query ? categories.filter(category => category.rows.some(row => matches(row, category))) : categories.filter(category => category.id === selected);
-    if (!visible.length) { content.append(make('h3', 'No settings found'), make('p', 'Try “preview”, “chat”, or “attempt”.')); return; }
-    for (const category of visible) {
-      const section = make('section', '', 'settings-section'); section.append(make('p', category.group, 'settings-breadcrumb'));
-      const heading = make('div', '', 'settings-section-head'); heading.append(make('h3', category.label));
-      const reset = make('button', 'Reset section', 'settings-reset'); reset.type = 'button'; reset.addEventListener('click', () => { save(Object.fromEntries(category.rows.map(([key]) => [key, prefs.defaults[key]]))); render(); }); heading.append(reset); section.append(heading);
-      for (const [key, label, description, kind] of category.rows.filter(row => (!query || matches(row, category)) && (!['aiModelName', 'aiClaudeModelName', 'aiChatGPTModelName', 'aiOllamaModelName'].includes(row[0]) || row[0] === ({ openai: 'aiModelName', claude: 'aiClaudeModelName', chatgpt: 'aiChatGPTModelName', ollama: 'aiOllamaModelName' })[current.aiModel]))) {
-        const row = make('div', '', 'settings-row'); const text = make('div'); const caption = make('label', label); caption.htmlFor = 'setting-' + key;
-        const help = make('p', description); help.id = 'setting-' + key + '-help'; text.append(caption, help);
+  function preferenceRow([key, label, description, kind], current, { prefix = 'setting-', refresh = render, onSave = save } = {}) {
+        const row = make('div', '', 'settings-row'); const text = make('div'); const caption = make('label', label); caption.htmlFor = prefix + key;
+        const help = make('p', description); help.id = prefix + key + '-help'; text.append(caption, help);
         let input;
         if (Array.isArray(kind)) { input = make('select'); for (const [value, label] of kind) { const option = make('option', label); option.value = value; input.append(option); } if (current[key] && !kind.some(([value]) => value === current[key])) { const option = make('option', current[key]); option.value = current[key]; input.append(option); } input.value = current[key]; }
         else { input = make('input'); input.type = kind === 'text' ? 'text' : kind ? 'number' : 'checkbox'; if (input.type === 'checkbox') input.checked = current[key]; else input.value = current[key]; if (kind?.min) { input.min = kind.min; input.max = kind.max; input.step = '1'; input.required = true; } if (input.type === 'text') input.maxLength = 200; }
-        input.id = 'setting-' + key; input.setAttribute('aria-describedby', help.id);
-        input.addEventListener('change', () => { if (!input.checkValidity()) { input.reportValidity(); return; } save({ [key]: input.type === 'checkbox' ? input.checked : input.type === 'number' ? Number(input.value) : input.value }); if (key === 'aiModel') { void window.askSorlo.cancelSignIn().catch(() => {}); render(); } });
-        row.append(text, input); section.append(row);
+        input.id = prefix + key; input.setAttribute('aria-describedby', help.id);
+        input.addEventListener('change', () => { if (!input.checkValidity()) { input.reportValidity(); return; } onSave({ [key]: input.type === 'checkbox' ? input.checked : input.type === 'number' ? Number(input.value) : input.value }); if (key === 'aiModel') { void window.askSorlo.cancelSignIn().catch(() => {}); refresh(); } });
+        row.append(text, input);
         if (['aiChatGPTModelName', 'aiOllamaModelName'].includes(key)) void (async () => {
           const provider = key === 'aiOllamaModelName' ? 'ollama' : 'chatgpt';
           if (provider === 'chatgpt' && !(await window.askSorlo.settings()).providers.chatgpt.connected) return;
@@ -122,12 +119,113 @@
           input.value = current[key];
           if (!models.length) help.textContent = 'No models found. Install a model in Ollama, then refresh models.';
         })().catch(error => { if (help.isConnected) help.textContent = error.message; });
+    return row;
+  }
+  function render() {
+    const current = prefs.get(), query = search.value.trim();
+    for (const control of extraControls) extraBank.append(control);
+    nav.replaceChildren(); content.replaceChildren();
+    let group;
+    for (const category of categories) {
+      if (category.group !== group) { group = category.group; nav.append(make('h3', group)); }
+      const count = category.rows.filter(row => matches(row, category)).length + (extraMatches(category) ? 1 : 0);
+      const button = make('button', category.label); button.type = 'button'; button.disabled = Boolean(query && !count);
+      if (!query && category.id === selected) button.setAttribute('aria-current', 'page');
+      button.addEventListener('click', () => { selected = category.id; search.value = ''; render(); content.focus(); }); nav.append(button);
+    }
+    const visible = query ? categories.filter(category => category.rows.some(row => matches(row, category)) || extraMatches(category)) : categories.filter(category => category.id === selected);
+    if (!visible.length) { content.append(make('h3', 'No settings found'), make('p', 'Try “preview”, “chat”, or “attempt”.')); return; }
+    for (const category of visible) {
+      const section = make('section', '', 'settings-section'); section.append(make('p', category.group, 'settings-breadcrumb'));
+      const heading = make('div', '', 'settings-section-head'); heading.append(make('h3', category.label));
+      if (category.extra) {
+        section.classList.add('settings-extra-section'); heading.append(make('span', '')); section.append(heading);
+        for (const control of extraControls.filter(control => control.dataset.settingsCategory === category.id)) section.append(control);
+        content.append(section); continue;
+      }
+      const reset = make('button', 'Reset section', 'settings-reset'); reset.type = 'button'; reset.addEventListener('click', () => { save(Object.fromEntries(category.rows.map(([key]) => [key, prefs.defaults[key]]))); render(); }); heading.append(reset); section.append(heading);
+      for (const [key, label, description, kind] of category.rows.filter(row => (!query || matches(row, category)) && (!['aiModelName', 'aiClaudeModelName', 'aiChatGPTModelName', 'aiOllamaModelName'].includes(row[0]) || row[0] === ({ openai: 'aiModelName', claude: 'aiClaudeModelName', chatgpt: 'aiChatGPTModelName', ollama: 'aiOllamaModelName' })[current.aiModel]))) {
+        section.append(preferenceRow([key, label, description, kind], current));
       }
       if (category.id === 'chat') section.append(credentialControls(current.aiModel));
       if (category.note) section.append(make('p', category.note, 'settings-note')); content.append(section);
     }
   }
-  function open() { if (paneMode) { window.parent.postMessage({ type: 'sorlo-open-settings' }, '*'); return; } if (dialog.open) return; returnFocus = document.activeElement; render(); dialog.showModal(); search.focus(); }
+  function open(category) {
+    if (paneMode) { window.parent.postMessage({ type: 'sorlo-open-settings' }, '*'); return; }
+    if (dialog.open) return;
+    if (categories.some(item => item.id === category)) { selected = category; search.value = ''; }
+    returnFocus = document.activeElement; render(); dialog.showModal(); search.focus();
+  }
+  function mountChatModel(host) {
+    const feedback = make('p', '', 'setup-model-status');
+    feedback.setAttribute('role', 'status');
+    const keys = { openai: 'aiModelName', claude: 'aiClaudeModelName', chatgpt: 'aiChatGPTModelName', ollama: 'aiOllamaModelName' };
+    const chatRows = categories.find(category => category.id === 'chat').rows;
+    const providers = chatRows.find(row => row[0] === 'aiModel')[3];
+    const catalogs = {};
+    let connecting = false, disposed = false;
+    const clearKeys = () => host.querySelectorAll('input[type=password]').forEach(input => { input.value = ''; });
+    function refresh() {
+      if (disposed) return;
+      const focusID = host.contains(document.activeElement) ? document.activeElement.id : null;
+      const current = prefs.get();
+      clearKeys(); host.replaceChildren();
+      const select = make('select'); select.id = 'setup-chat-model'; select.setAttribute('aria-label', 'Chat provider and model');
+      for (const [provider, label] of providers) {
+        const group = make('optgroup'); group.label = label;
+        const choices = catalogs[provider] || chatRows.find(row => row[0] === keys[provider])[3];
+        const models = [...choices];
+        if (current[keys[provider]] && !models.some(([id]) => id === current[keys[provider]])) models.push([current[keys[provider]], current[keys[provider]]]);
+        for (const [id, name] of models) {
+          const option = make('option', label + ' · ' + name); option.value = JSON.stringify([provider, id]); group.append(option);
+        }
+        const connect = make('option', 'Set up ' + label + '…'); connect.value = JSON.stringify([provider, null]); group.append(connect);
+        select.append(group);
+      }
+      select.value = JSON.stringify([current.aiModel, current[keys[current.aiModel]]]);
+      select.addEventListener('change', async () => {
+        const [provider, model] = JSON.parse(select.value);
+        try {
+          prefs.update({ aiModel: provider, ...(model === null ? {} : { [keys[provider]]: model }) });
+          connecting = model === null;
+          feedback.textContent = '';
+          await window.askSorlo.cancelSignIn();
+        } catch (error) { feedback.textContent = error.message; }
+        refresh();
+      });
+      host.append(select);
+      if (connecting) {
+        const connection = make('details', '', 'setup-model-connection'); connection.open = true;
+        connection.append(make('summary', 'Connection setup'), credentialControls(current.aiModel, () => { refresh(); void loadModels(); }, 'setup')); host.append(connection);
+      }
+      host.append(feedback);
+      if (focusID) document.getElementById(focusID)?.focus();
+    }
+    async function loadModels() {
+      try {
+        const settings = await window.askSorlo.settings();
+        for (const provider of ['chatgpt', 'ollama']) {
+          if (disposed || provider === 'chatgpt' && !settings.providers.chatgpt.connected) continue;
+          try {
+            const models = await window.askSorlo.models(provider);
+            catalogs[provider] = [['', provider === 'ollama' ? 'First installed model' : 'Account default'], ...models.map(model => [model.id, model.name])];
+          } catch { /* Connection setup exposes runtime/account errors on demand. */ }
+        }
+        if (!disposed && !host.contains(document.activeElement)) refresh();
+      } catch { /* Keep the saved model available when connection status is unavailable. */ }
+    }
+    const changed = () => { if (!host.contains(document.activeElement)) refresh(); };
+    window.addEventListener('sorlo-settings-change', changed);
+    refresh(); void loadModels();
+    return () => {
+      disposed = true;
+      window.removeEventListener('sorlo-settings-change', changed);
+      clearKeys(); host.replaceChildren();
+      void window.askSorlo.cancelSignIn().catch(() => {});
+    };
+  }
+  window.sorloSettingsUI = { mountChatModel };
   trigger.addEventListener('click', open);
   dialog.addEventListener('close', () => { void window.askSorlo.cancelSignIn().catch(() => {}); returnFocus?.isConnected && returnFocus.focus(); });
   dialog.addEventListener('keydown', event => event.stopPropagation());

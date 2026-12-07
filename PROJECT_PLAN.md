@@ -543,3 +543,33 @@ Changed-source syntax and whitespace checks pass. No automated fixtures or GUI/p
 Merged Yurim’s `409993e` into main after `af46974`. Retained custom backgrounds, first-run appearance/workflow onboarding, startup and workspace restore, sidebar grouping, folder-specific views and columns, recursive explorer search, confirmed system Trash, and bounded local Notes summaries. Preserved main’s current provider connections, attachment access controls, individual chat-change approvals, task editor/runtime APIs, preview recovery, and backend Favorites ordering. Onboarding now introduces the existing provider Settings rather than restoring the older chat enable/hosted-consent workflow. Notes summaries use a separate local-only module and Display model preference; chat retains its independent provider/model settings. No dependency or native capability was added during conflict resolution.
 
 macOS noninteractive validation: `npm run check` and whitespace checks pass. `npm test` reports 98 passing and five failing tests out of 103. The same five hosted-provider fixtures fail on unchanged pre-merge main with an undefined access-store path; this is a pre-existing test-harness/access-store integration issue, not a new merge failure. The new preload integration fixture verifies current provider/session/task calls alongside summary, recursive search, and backend Favorites reordering. HTML ID/reference checks pass. Smoke scripts were adapted but not run; no Sorlo, Electron, browser, smoke, or shadow windows were launched. GUI behavior, live model quality, and Windows parity remain unverified. No phase gate advances.
+
+## Ask Sorlo onboarding introduction — 7 December 2026
+
+The final setup tab now introduces Ask Sorlo alongside a clearly labeled illustrative conversation with an attachment and source reference. Provider selection, model pickers, API-key connection, ChatGPT sign-in, and Ollama refresh now appear directly in the onboarding pane, using shared Settings control builders and the same saved preferences and credential backend. Users may finish setup without configuring a provider. Model choices save immediately, independently of onboarding Save/Cancel; this is disclosed beside the controls. Leaving the tab clears key-entry controls and cancels pending sign-in. The preview reads no files and makes no model request.
+
+Validation on macOS: syntax and whitespace checks, unique HTML ID/onboarding reference checks, and seven settings/preload/inline-model fixtures pass. The inline fixture exercises shared preference saving, provider switching, model refresh, API-key backend calls, focus restoration, and cleanup without opening windows. No Sorlo or smoke windows launched. Live focus behavior, provider sign-in, and Windows GUI behavior remain unverified. No phase gate advances.
+
+The onboarding sequence is now Welcome → Appearance → Ask Sorlo. The Workflows step, suggested workflows, and use-selection controls have been removed. Onboarding syntax, HTML step/panel consistency, and whitespace checks pass; no application windows launched.
+
+The Ask Sorlo introduction is now one short paragraph with one combined provider/model dropdown directly beneath it, beside the conversation preview. Provider groups include Set up… options that reveal inline connection controls only when requested. Selected models share the Settings preferences.
+
+## Display controls consolidated into Settings — 7 December 2026
+
+Removed the header Display button and its separate tab/panel. Settings now contains File editor categories for Appearance (including reopening setup), Background, Startup & workspace, Sidebar, Folder views, and Widgets, plus Sorlo AI → Local summaries. Existing View, Previews, Chat, File context, and Task harnesses remain available. The original controls and their backend/listener bindings are reused, preserving stored preferences, native background/startup pickers, Favorites ordering/grouping, column controls, local summary preferences, widgets, and onboarding appearance synchronization. Category navigation parks inactive controls in a hidden container instead of destroying or duplicating them. Existing Settings sections retain their reset behavior; migrated controls retain their specific reset/save actions.
+
+Validation on macOS: syntax, whitespace, unique HTML ID/control-reference checks and eight focused settings/preload/onboarding fixtures pass. A category-navigation fixture confirms control identity, saved field values, and change handlers survive switching away/back. No app, smoke, or shadow windows launched; live GUI layout/focus and Windows behavior remain unverified. No phase gate advances.
+
+
+## Theme visibility for access locks and task flows — 7 December 2026
+
+File access locks use the file-area foreground rather than hard-coded white, including hover and icon views. Chat attachment chips and their locks use the selected theme’s panel/foreground colors. Task canvas, panels, cards, text, borders, selection, inputs, and primary controls now derive from the editor theme tokens; OS color-scheme overrides were removed because Match System already resolves to an editor theme. Semantic node/wire colors retain their meaning with separate contrasting tones for light palettes. Native controls inherit the active scheme, and task text inherits the selected appearance font.
+
+Noninteractive macOS validation: palette calculations across all nine themes find lock foreground contrast of at least 8.47:1 against main/pane/selection surfaces; semantic task colors exceed 3:1 against each theme’s canvas/cards/panels. These are token-level checks, not rendered or image-background contrast claims. Syntax and whitespace checks pass. No Sorlo, smoke, or shadow windows launched; live visual behavior and Windows remain unverified. No phase gate advances.
+
+
+## Chat follows editor themes — 7 December 2026
+
+Chat now uses the selected editor theme for its background, composer, message bubbles, history selection, code blocks, tables, source links, attachment controls, Send button, and review/change dialogs. Success, warning, and error indicators use contrasting light/dark semantic tones; the Stop state has a specific theme-aware rule. Chat inherits the appearance font and native control color scheme. No chat requests, permissions, or persistence behavior changed.
+
+Noninteractive validation: palette checks across all nine editor themes verify text, links, Send foreground/background, and message-bubble contrast; CSS braces and whitespace checks pass. These calculations validate palette tokens, not live rendered states. No app or smoke windows launched; GUI and Windows coverage remain unverified. No phase gate advances.

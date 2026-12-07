@@ -26,7 +26,7 @@ npm install
 npm start
 ```
 
-On first launch, a short setup asks how you plan to use Sorlo, lets you choose an appearance, and explains how to configure Ask Sorlo. You can skip it, and you can open it again later from **Display**. Your choices are stored only in this computer's app profile.
+On first launch, a short setup welcomes you, lets you choose an appearance, and explains how to configure Ask Sorlo. You can skip it, and you can open it again later from **Settings → File editor → Appearance**. Your choices are stored only in this computer's app profile.
 
 Sorlo then opens your home folder. Use the sidebar, the breadcrumbs or the path field to move around.
 
@@ -115,7 +115,7 @@ Do not launch smoke/shadow test windows automatically after changes. When explic
 
 Connect chat through **Settings → Sorlo AI → Chat** using the provider instructions above. Onboarding introduces these controls without changing existing provider or permission settings. Read-only messages send directly; file changes still require preview approval.
 
-For **Notes → Generate local summary**, set an installed Ollama model in **Display → Local AI** or set `SORLO_LOCAL_MODEL` before launch. This summary uses at most 6,000 UTF-8 bytes of extracted evidence and checks for local weights. It falls back to a quick preview when unavailable.
+For **Notes → Generate local summary**, set an installed Ollama model in **Settings → Sorlo AI → Local summaries** or set `SORLO_LOCAL_MODEL` before launch. This summary uses at most 6,000 UTF-8 bytes of extracted evidence and checks for local weights. It falls back to a quick preview when unavailable.
 
 ## Keyboard shortcuts
 

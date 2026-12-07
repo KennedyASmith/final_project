@@ -289,49 +289,6 @@
   & .context-menu-separator { background: var(--line); }
 }
 
-.display-panel {
-  flex: 0 1 auto;
-  min-height: 0;
-  max-height: 55%;
-  overflow: auto;
-  padding: 14px 20px 18px;
-  border-bottom: 1px solid var(--line);
-  background: var(--pane);
-  color: var(--ink);
-}
-.display-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
-}
-.display-header h2 { margin: 0; font-size: calc(19px + var(--display-font-extra, 0px)); }
-.display-header button {
-  padding: 5px 12px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--select);
-  color: var(--ink);
-}
-.display-settings {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
-  gap: 12px;
-}
-.display-settings fieldset {
-  min-width: 0;
-  margin: 0;
-  padding: 8px 10px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-.display-settings legend { padding-inline: 4px; color: var(--ink); font-weight: 650; }
-.display-widgets label { display: flex; align-items: center; gap: 6px; margin-block: 4px; }
-.display-widgets input { accent-color: var(--blue); }
-.display-tab { min-width: 118px; }
-#command-display[aria-expanded="true"] { background: var(--select); color: var(--ink); }
-
 :root[data-font-size="large"] { --display-font-extra: 2px; }
 :root[data-font-size="extra-large"] { --display-font-extra: 4px; }
 :root:is([data-font-size="large"], [data-font-size="extra-large"]) {
@@ -529,9 +486,9 @@
 :root[data-file-background="custom"] .file-viewport { background-position: var(--custom-file-position, center); }
 :root[data-file-background="custom"][data-background-fit="fit"] .file-viewport { background-size: contain; }
 :root[data-file-background="custom"][data-background-fit="center"] .file-viewport { background-size: auto; }
-.display-settings .setting-checkbox { display: flex; align-items: center; gap: 6px; }
-.display-settings .setting-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
-.display-settings :is(button, input[type="text"]) {
+.settings-extra-section .setting-checkbox { display: flex; align-items: center; gap: 6px; }
+.settings-extra-section .setting-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.settings-extra-section :is(button, input[type="text"]) {
   min-height: 30px;
   border: 1px solid var(--line);
   border-radius: 5px;
@@ -539,7 +496,7 @@
   color: var(--ink);
   font: inherit;
 }
-.display-settings input[type="text"] { min-width: 0; width: 100%; padding-inline: 6px; }
+.settings-extra-section input[type="text"] { min-width: 0; width: 100%; padding-inline: 6px; }
 #startup-folder-path { overflow-wrap: anywhere; }
 #startup-status:empty, #local-model-status:empty { display: none; }
 .favorite-group { margin-inline-start: 8px; }
