@@ -68,7 +68,9 @@
   const body = make('div', '', 'task-body');
   const library = make('aside', '', 'task-library'); library.hidden = true; library.setAttribute('aria-label', 'Saved task drafts');
   const libraryHead = make('div', '', 'task-library-head');
-  libraryHead.append(make('h3', 'Folder flows'), button('+ New', newFlow));
+  const hideLibrary = button('Hide', () => { library.hidden = true; libraryToggle.setAttribute('aria-expanded', 'false'); requestAnimationFrame(() => fit()); });
+  hideLibrary.setAttribute('aria-label', 'Hide Folder flows');
+  libraryHead.append(make('h3', 'Folder flows'), button('+ New', newFlow), hideLibrary);
   const libraryList = make('div', '', 'task-library-list'); library.append(libraryHead, nameLabel, libraryList);
   const workspace = make('section', '', 'task-workspace'); workspace.setAttribute('aria-label', 'Task flow canvas');
   const toolbar = make('div', '', 'task-canvas-toolbar');
