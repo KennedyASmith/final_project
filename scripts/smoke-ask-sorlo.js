@@ -38,6 +38,15 @@ async function smoke() {
     await win.loadFile(path.resolve(__dirname, '../app/index.html'), { query: { path: fixture } });
     const run = code => win.webContents.executeJavaScript(code);
     await waitFor(() => run("document.getElementById('folder-title')?.textContent === 'files' && Boolean(window.askSorlo)"), 'The file manager did not load the fixture.');
+    const appearance = await run(`(() => {
+      document.getElementById('command-display').click();
+      const select = document.getElementById('theme-select');
+      select.value = 'cloud';
+      select.dispatchEvent(new Event('change'));
+      document.getElementById('close-display').click();
+      return { theme: document.documentElement.dataset.theme, saved: localStorage.getItem('sorlo.theme') };
+    })()`);
+    assert.deepEqual(appearance, { theme: 'cloud', saved: 'cloud' });
 
     if (checkOCR) {
       const helper = path.resolve(__dirname, '../build/ask-sorlo-apple-text');
@@ -106,6 +115,15 @@ async function smoke() {
       await run("document.getElementById('ask-new').click(); document.getElementById('ask-mode').value = 'headings'; document.getElementById('ask-question').value = 'Which files cover hypothesis testing?'; document.getElementById('ask-form').requestSubmit()");
       await waitFor(() => run("document.querySelector('#ask-log .ask-summary')?.innerText.includes('0 matched')"), 'Headings mode matched a body-only phrase.');
     }
+    const nested = path.join(fixture, 'Nested');
+    await fs.mkdir(nested);
+    await fs.writeFile(path.join(nested, 'example.txt'), 'Example');
+    await run("document.getElementById('command-refresh').click()");
+    await waitFor(() => run("[...document.querySelectorAll('.file-row')].some(row => row.querySelector('.file-name-text')?.textContent === 'Nested')"), 'The explorer did not show the new folder.');
+    await run("[...document.querySelectorAll('.file-row')].find(row => row.querySelector('.file-name-text')?.textContent === 'Nested').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
+    await waitFor(() => run("document.getElementById('folder-title')?.textContent === 'Nested' && [...document.querySelectorAll('.file-name-text')].some(name => name.textContent === 'example.txt')"), 'The explorer did not open the nested folder.');
+    await run("document.getElementById('back').click()");
+    await waitFor(() => run("document.getElementById('folder-title')?.textContent === 'files'"), 'Back did not return to the original folder.');
     console.log('AskSorlo smoke passed on ' + process.platform + (checkOCR ? ' with OCR.' : ' with text fixtures.'));
   } finally {
     for (const window of BrowserWindow.getAllWindows()) window.destroy();

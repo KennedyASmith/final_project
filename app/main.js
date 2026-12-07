@@ -3,7 +3,7 @@
 const { app, BrowserWindow, ipcMain, shell, nativeTheme, clipboard, nativeImage, dialog, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { describeError, validPath, expandPath, completeDirectories, listChildren, getPlaces, getDrives, statEntry, moveItem, moveItems, copyItems, renameItem, createFolder, previewFile, searchFileContents, analyzeStorage } = require('./file-service');
+const { describeError, validPath, expandPath, completeDirectories, listChildren, inspectFolder, getPlaces, getDrives, statEntry, moveItem, moveItems, copyItems, renameItem, createFolder, previewFile, searchFileContents, analyzeStorage } = require('./file-service');
 const { registerFavoritesHandlers } = require('./favorites-service');
 const { registerAskSorlo } = require('./ask-sorlo-ipc');
 const { registerFolderTasks } = require('./tasks/ipc');
@@ -124,6 +124,10 @@ app.whenReady().then(() => {
   ipcMain.handle('fm:list-children', async (_event, value, query) => {
     if (!validPath(value) || typeof query !== 'string') return [];
     try { return await listChildren(value, query); }
+    catch (error) { throw new Error(describeError(error)); }
+  });
+  ipcMain.handle('fm:inspect-folder', async (_event, location) => {
+    try { return await inspectFolder(location); }
     catch (error) { throw new Error(describeError(error)); }
   });
   ipcMain.handle('fm:preview', async (_event, value) => {
