@@ -16,3 +16,13 @@ if ('IntersectionObserver' in window) {
     if (section) observer.observe(section);
   }
 }
+
+// This local illustration changes only its own palette, never app preferences.
+const appearancePreview = document.querySelector('.appearance-example');
+const themeButtons = [...document.querySelectorAll('[data-preview-theme]')];
+for (const button of themeButtons) {
+  button.addEventListener('click', () => {
+    appearancePreview.dataset.sampleTheme = button.dataset.previewTheme;
+    for (const choice of themeButtons) choice.setAttribute('aria-pressed', String(choice === button));
+  });
+}

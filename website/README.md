@@ -23,6 +23,10 @@ Relative asset paths support the `/final_project/` project prefix as well as a f
 
 GitHub workflow reference: https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages
 
+## Positioning
+
+The main product pillars are **Customizability**, **AI Functionality**, and **Automation**, in that order. Each appears in the hero and feature overview with a dedicated section. The appearance study offers three local theme previews with labeled toggle buttons; it changes only the illustration, not browser or app preferences. It is explicitly labeled as an illustration. Desktop/mobile rendering and all three selected theme states were verified on 9 December 2026. Task Flows still distinguishes its authoring prototype from future live automation.
+
 ## Assets
 
 - `app/assets/sorlo-mark.svg` and `app/assets/sorlo-app-icon.svg` are canonical. Every build copies them into the website output; the local `website/assets/` copies also allow direct source preview.
