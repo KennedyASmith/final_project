@@ -1326,3 +1326,6 @@ details>p{
     letter-spacing:.08em
   }
 }
+
+.guide-teaser { margin-bottom: 80px; }
+@media(max-width:700px) { .guide-teaser { margin-bottom: 45px; } }

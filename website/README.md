@@ -39,3 +39,19 @@ To refresh the screenshot, boot the current app with a dedicated sample folder/p
 ## Verification
 
 Validation on 9 December 2026: static build and JavaScript syntax passed; all local HTML references resolve in the deployment artifact; the local preview returned HTTP 200. Offscreen Chromium rendering at 1440 px and 390 px showed no horizontal page overflow, broken images, missing anchor targets, or renderer console errors. Desktop/mobile captures were visually inspected. Native browser automation was unavailable; Safari, Windows browsers, screen readers, and full app behavior were not tested. These website checks are separate from the desktop application's functionality. A website deployment does not establish Windows/macOS feature parity or advance the app's phase gates.
+
+## User guide
+
+`guide.html` is a separate, searchable reference linked from the home navigation, footer, and Learn Sorlo section. It contains 32 walkthrough topics and 49 keyboard-reference rows across eight areas. Search works locally with keyword and normalized shortcut queries such as `Ctrl+L`; Escape clears it. Guide contents links also clear filtering so destinations remain visible. Without JavaScript, all documentation remains visible.
+
+When the app changes, audit guide copy against these sources:
+
+| Guide area | Implementation evidence |
+| --- | --- |
+| Navigation, tabs, selection, operations, favorites, dividers | `app/renderer.js` |
+| Appearance, preferences, Settings shortcut | `app/settings-ui.js`, `app/onboarding.js`, `app/index.html` |
+| Attachments, chat input, access settings, proposed changes | `app/ask-sorlo-ui.js` |
+| Nodes, toolbox, canvas, branches, keyboard movement | `app/task-editor.js` |
+| Preview limits and draft-only operations | `app/tasks/engine.js`, `app/tasks/port-types.js` |
+
+Current-source handlers were inspected; this is not a new live verification of every documented desktop behavior. Offscreen desktop/mobile checks cover guide search, shortcut matching, empty results, Escape reset, navigation reset, layout overflow, images, anchors, and duplicate IDs. The website adds no app shortcut or native capability.
