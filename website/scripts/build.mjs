@@ -1,0 +1,12 @@
+import { cp, mkdir, copyFile, access } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const site = path.join(root, 'website');
+const output = path.join(root, 'dist/website');
+await access(path.join(site, 'assets/sorlo-explorer.png'));
+await mkdir(path.join(output, 'assets'), { recursive: true });
+for (const name of ['index.html', 'styles.css', 'site.js', '.nojekyll']) await copyFile(path.join(site, name), path.join(output, name));
+await cp(path.join(site, 'assets'), path.join(output, 'assets'), { recursive: true });
+for (const name of ['sorlo-mark.svg', 'sorlo-app-icon.svg']) await copyFile(path.join(root, 'app/assets', name), path.join(output, 'assets', name));
+console.log('Built dist/website using the canonical Sorlo app logos.');

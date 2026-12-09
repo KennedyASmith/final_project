@@ -13,7 +13,9 @@
     "smoke:panes": "node scripts/smoke-panes.js",
     "smoke:ask-sorlo": "electron scripts/smoke-ask-sorlo.js",
     "smoke:tasks": "electron scripts/smoke-tasks.js",
-    "prestart": "node scripts/build-chat-extractor.js"
+    "prestart": "node scripts/build-chat-extractor.js",
+    "website:build": "node website/scripts/build.mjs",
+    "website:preview": "node website/scripts/preview.mjs"
   },
   "devDependencies": {
     "electron": "^45.2.1",

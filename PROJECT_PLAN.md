@@ -573,3 +573,9 @@ Noninteractive macOS validation: palette calculations across all nine themes fin
 Chat now uses the selected editor theme for its background, composer, message bubbles, history selection, code blocks, tables, source links, attachment controls, Send button, and review/change dialogs. Success, warning, and error indicators use contrasting light/dark semantic tones; the Stop state has a specific theme-aware rule. Chat inherits the appearance font and native control color scheme. No chat requests, permissions, or persistence behavior changed.
 
 Noninteractive validation: palette checks across all nine editor themes verify text, links, Send foreground/background, and message-bubble contrast; CSS braces and whitespace checks pass. These calculations validate palette tokens, not live rendered states. No app or smoke windows launched; GUI and Windows coverage remain unverified. No phase gate advances.
+
+## Sorlo project website — 9 December 2026
+
+Added a standalone static project showcase in `website/`, based on the selected dark website concept. It uses the canonical app logo/icon and a fresh current-source macOS app capture with a separate profile and sample files, rather than historical/generated app imagery. Content labels Sorlo as in development, Ask Sorlo changes as experimental, and live Folder Tasks automation as future work. The site adds no native app capability or frontend dependency.
+
+GitHub Pages builds publish only `dist/website/` through `.github/workflows/pages.yml`. Relative asset paths support the existing `KennedyASmith/final_project` repository's project URL. Build/preview commands and screenshot provenance are documented in `website/README.md`. Website checks do not establish desktop platform coverage; no application phase gate advances.
