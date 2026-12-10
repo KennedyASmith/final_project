@@ -1337,3 +1337,22 @@ details>p{
 .task-section .actual-feature-shot { margin-top:40px; }
 .main-screenshot { aspect-ratio:2880/1576; }
 @media(max-width:700px) { .main-screenshot { min-height:0; } }
+
+/* Nine actual application themes arranged as window panes. */
+.theme-section { display:block; }
+.theme-section-heading { display:grid; grid-template-columns:1.2fr 1fr; align-items:end; gap:60px; margin-bottom:40px; }
+.theme-section-heading h2 { font-size:clamp(2.5rem,4.3vw,4.1rem); line-height:1.08; letter-spacing:-.055em; font-weight:580; margin-top:19px; }
+.theme-section-heading>p { color:var(--muted); max-width:460px; }
+.theme-gallery { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px; }
+.theme-pane { min-width:0; overflow:hidden; border:1px solid #3b4759; border-radius:9px; background:#151c26; box-shadow:0 8px 25px #0003; }
+.theme-pane-title { display:flex; align-items:center; justify-content:center; position:relative; padding:10px 50px; min-height:40px; border-bottom:1px solid #344155; }
+.theme-pane-title h3 { font-size:.8125rem; font-weight:500; color:#dbe4f2; }
+.pane-controls { display:flex; gap:4px; position:absolute; left:12px; }
+.pane-controls i { display:block; width:6px; height:6px; background:#65758d; border-radius:50%; }
+.theme-pane a { display:block; }
+.theme-pane a:hover { outline:2px solid var(--sky); outline-offset:-2px; }
+.theme-pane img { width:100%; height:auto; }
+.theme-gallery-note { color:var(--muted); font-size:.8125rem; margin-top:18px; }
+@media(max-width:1000px) { .theme-gallery { gap:12px; } .theme-section-heading { gap:30px; } }
+@media(max-width:700px) { .theme-section-heading { grid-template-columns:1fr; gap:22px; margin-bottom:28px; } .theme-section-heading h2 { font-size:2.8rem; } .theme-gallery { grid-template-columns:repeat(2,minmax(0,1fr)); } .theme-pane-title { padding:9px 8px; } .pane-controls { display:none; } }
+@media(max-width:420px) { .theme-gallery { grid-template-columns:1fr; gap:18px; } }

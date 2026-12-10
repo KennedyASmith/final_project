@@ -59,3 +59,5 @@ Current-source handlers were inspected; this is not a new live verification of e
 ## Actual feature screenshots update
 
 The hero and Ask Sorlo section now use sorlo-chat.png, captured from the running app with two real ChatGPT replies about purpose-made sample project notes. The appearance and Task Flow sections use sorlo-appearance.png and sorlo-tasks.png captured from the same current application. These replace the HTML illustrations. The sidebar was collapsed to keep personal favorite names out of published images. The sample Task Flow was authored without running file operations. Main-page copy was simplified at the user's request; runtime limitations remain documented in the user guide.
+
+The customization section now shows a responsive nine-pane gallery of actual Sorlo theme captures. Each theme was applied through the running app’s theme selector in an isolated profile with identical sample files; captures were resized to 1000 px wide. Themes: Dark, Cloud, Parchment, Midnight, Evergreen, Plum, Coastal, Sunset, Ink. Desktop uses a 3×3 grid; smaller screens use two or one columns.
