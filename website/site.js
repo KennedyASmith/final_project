@@ -17,12 +17,34 @@ if ('IntersectionObserver' in window) {
   }
 }
 
-// This local illustration changes only its own palette, never app preferences.
-const appearancePreview = document.querySelector('.appearance-example');
-const themeButtons = [...document.querySelectorAll('[data-preview-theme]')];
-for (const button of themeButtons) {
-  button.addEventListener('click', () => {
-    appearancePreview.dataset.sampleTheme = button.dataset.previewTheme;
-    for (const choice of themeButtons) choice.setAttribute('aria-pressed', String(choice === button));
+// Manual carousel: no timer, scroll interception, or automatic motion.
+const carousel = document.querySelector('.theme-carousel');
+if (carousel) {
+  const cards = [...carousel.querySelectorAll('[data-carousel-card]')];
+  const dots = [...carousel.querySelectorAll('[data-carousel-dot]')];
+  let current = 0;
+  function show(index, announce = true) {
+    current = (index + cards.length) % cards.length;
+    cards.forEach((card, i) => {
+      let offset = (i - current + cards.length) % cards.length;
+      if (offset > cards.length / 2) offset -= cards.length;
+      card.style.setProperty('--offset', offset);
+      card.style.setProperty('--scale', offset === 0 ? '1' : '.88');
+      card.classList.toggle('is-current', offset === 0);
+      card.classList.toggle('is-offstage', Math.abs(offset) > 1);
+      card.setAttribute('aria-hidden', String(offset !== 0));
+      card.querySelector('a').tabIndex = offset === 0 ? 0 : -1;
+      dots[i].setAttribute('aria-pressed', String(i === current));
+    });
+    if (announce) carousel.querySelector('[data-carousel-status]').textContent = `Appearance ${current + 1} of ${cards.length}`;
+  }
+  carousel.querySelector('[data-carousel-prev]').addEventListener('click', () => show(current - 1));
+  carousel.querySelector('[data-carousel-next]').addEventListener('click', () => show(current + 1));
+  dots.forEach((dot, i) => dot.addEventListener('click', () => show(i)));
+  carousel.addEventListener('keydown', event => {
+    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    show(event.key === 'Home' ? 0 : event.key === 'End' ? cards.length - 1 : current + (event.key === 'ArrowDown' ? 1 : -1));
   });
+  show(0, false);
 }
