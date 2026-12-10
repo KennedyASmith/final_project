@@ -15,6 +15,7 @@ It is a CPSC 1710 (Yale, Fall 2026) final project. It is a **prototype**: use it
 - [Project layout](#project-layout)
 - [Development checks](#development-checks)
 - [Known limits](#known-limits)
+- [Discussion: Evaluation](#discussion-evaluation)
 - [Further reading](#further-reading)
 
 ## Quick start
@@ -208,6 +209,16 @@ The smoke tests create disposable folders and never touch your real files. `npm 
 - Previews are partial: no PDF page navigation, and Office formatting is simplified.
 - File watching uses `fs.watch`, so some network or removable drives may need a manual Refresh.
 - No signed installer, macOS App Sandbox support, screen-reader audit or performance check yet. Electron is used for this prototype; the final choice between Tauri and Electron is still open (see [PROJECT_PLAN.md](PROJECT_PLAN.md)).
+
+## Discussion: Evaluation
+
+Overall, we consider Sorlo a successful proof of concept for integrating artificial intelligence into traditional file management. The resulting application demonstrates that AI can serve as a complementary tool within an existing file management workflow rather than requiring users to interact with a separate platform or fundamentally change how they navigate and organize their files.
+
+One of the project's greatest strengths is the integration of AI capabilities while maintaining the familiarity of a conventional file explorer. Ask Sorlo allows users to interact with the contents of their files through natural language, extending file management beyond simply locating and organizing documents to understanding and extracting information from them. The ability to select specific files and folders, reference source documents, and choose between local and cloud-based AI models also gives users greater control over their interactions with AI.
+
+Another important outcome was the development of Sorlo Taskflow. Although its execution capabilities remain limited, the visual workflow editor demonstrates the potential for combining deterministic rules with AI-driven decision-making. This approach could make file organization more efficient and personalized while allowing users to retain control over automated actions.
+
+Ultimately, we believe that Sorlo's greatest achievement is demonstrating the feasibility of an AI-supported file management environment that prioritizes user control, transparency, and familiarity. Although the project has not realized the full extent of its original vision, it establishes a strong foundation for future development and illustrates how AI can be integrated into everyday computing workflows in a practical and purposeful manner.
 
 ## Further reading
 
