@@ -1329,3 +1329,11 @@ details>p{
 
 .guide-teaser { margin-bottom: 80px; }
 @media(max-width:700px) { .guide-teaser { margin-bottom: 45px; } }
+
+.hero-copy .hero-subtitle { font-size: 1.125rem; color: var(--muted); margin-top: 15px; }
+
+.actual-feature-shot { min-width:0; border:1px solid #35465e; border-radius:12px; overflow:hidden; background:#171c20; }
+.actual-feature-shot img { width:100%; height:auto; }
+.task-section .actual-feature-shot { margin-top:40px; }
+.main-screenshot { aspect-ratio:2880/1576; }
+@media(max-width:700px) { .main-screenshot { min-height:0; } }
