@@ -17,7 +17,7 @@ if ('IntersectionObserver' in window) {
   }
 }
 
-// Manual carousel: no timer, scroll interception, or automatic motion.
+// Automatically cycle appearances, pausing for interaction and reduced motion.
 const carousel = document.querySelector('.theme-carousel');
 if (carousel) {
   const cards = [...carousel.querySelectorAll('[data-carousel-card]')];
@@ -38,13 +38,26 @@ if (carousel) {
     });
     if (announce) carousel.querySelector('[data-carousel-status]').textContent = `Appearance ${current + 1} of ${cards.length}`;
   }
-  carousel.querySelector('[data-carousel-prev]').addEventListener('click', () => show(current - 1));
-  carousel.querySelector('[data-carousel-next]').addEventListener('click', () => show(current + 1));
   dots.forEach((dot, i) => dot.addEventListener('click', () => show(i)));
   carousel.addEventListener('keydown', event => {
     if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     show(event.key === 'Home' ? 0 : event.key === 'End' ? cards.length - 1 : current + (event.key === 'ArrowDown' ? 1 : -1));
   });
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let hovering = false;
+  let timer;
+  function syncRotation() {
+    clearInterval(timer);
+    if (reducedMotion.matches || document.hidden || hovering || carousel.contains(document.activeElement)) return;
+    timer = setInterval(() => show(current + 1, false), 2600);
+  }
+  carousel.addEventListener('pointerenter', () => { hovering = true; syncRotation(); });
+  carousel.addEventListener('pointerleave', () => { hovering = false; syncRotation(); });
+  carousel.addEventListener('focusin', syncRotation);
+  carousel.addEventListener('focusout', () => setTimeout(syncRotation, 0));
+  document.addEventListener('visibilitychange', syncRotation);
+  reducedMotion.addEventListener('change', syncRotation);
   show(0, false);
+  syncRotation();
 }
