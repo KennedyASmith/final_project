@@ -1356,3 +1356,15 @@ details>p{
 @media(max-width:1000px) { .theme-gallery { gap:12px; } .theme-section-heading { gap:30px; } }
 @media(max-width:700px) { .theme-section-heading { grid-template-columns:1fr; gap:22px; margin-bottom:28px; } .theme-section-heading h2 { font-size:2.8rem; } .theme-gallery { grid-template-columns:repeat(2,minmax(0,1fr)); } .theme-pane-title { padding:9px 8px; } .pane-controls { display:none; } }
 @media(max-width:420px) { .theme-gallery { grid-template-columns:1fr; gap:18px; } }
+
+/* Keep all nine panes together in a compact comparison. */
+.theme-section { padding-block:64px; }
+.theme-section-heading { margin-bottom:26px; }
+.theme-section-heading h2 { font-size:clamp(2rem,3.4vw,3.1rem); }
+.theme-gallery { max-width:850px; margin-inline:auto; gap:10px; grid-template-columns:repeat(3,minmax(0,1fr)); }
+.theme-pane-title { min-height:29px; padding:5px 30px; }
+.theme-pane-title h3 { font-size:.75rem; }
+.pane-controls { left:9px; gap:3px; }
+.pane-controls i { width:4px; height:4px; }
+.theme-gallery-note { text-align:center; margin-top:12px; }
+@media(max-width:700px) { .theme-section { padding-block:45px; } .theme-gallery { gap:7px; grid-template-columns:repeat(3,minmax(0,1fr)); } .theme-pane-title { padding:6px 2px; } .theme-pane-title h3 { font-size:.625rem; } }
